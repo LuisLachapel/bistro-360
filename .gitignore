@@ -1,0 +1,6 @@
+# Ignorar todo el contenido de la raíz...
+/*
+# ...salvo el propio .gitignore, backend y frontend.
+!/.gitignore
+!/backend/
+!/frontend/
