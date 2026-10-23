@@ -88,6 +88,9 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		assertThat(checks.get("chk_restaurant_config_tip_rate"))
 				.contains("tip_rate", ">=0", "<=1");
 
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM restaurant_config", Integer.class))
+				.isEqualTo(1);
+
 		Map<String, Object> seed = jdbcTemplate.queryForMap("""
 				SELECT id, timezone, currency, slot_minutes, meal_duration_minutes,
 				       reservation_hold_minutes, cancellation_window_hours, tax_rate, tip_rate,

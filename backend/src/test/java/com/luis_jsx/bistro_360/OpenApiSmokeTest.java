@@ -24,7 +24,13 @@ class OpenApiSmokeTest extends AbstractIntegrationTest {
 		mockMvc.perform(get("/v3/api-docs"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.type").value("http"))
-				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
+				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+				.andExpect(jsonPath("$.paths['/api/v1/admin/settings'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/admin/settings'].put").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/admin/settings'].get.security[0].bearerAuth").exists())
+				.andExpect(jsonPath("$.paths['/api/v1/admin/settings'].put.security[0].bearerAuth").exists())
+				.andExpect(jsonPath("$.components.schemas.RestaurantSettingsResponse").exists())
+				.andExpect(jsonPath("$.components.schemas.RestaurantSettingsUpdateRequest").exists());
 		mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
 	}
 }

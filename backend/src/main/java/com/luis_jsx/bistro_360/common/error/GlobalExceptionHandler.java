@@ -27,6 +27,9 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.luis_jsx.bistro_360.config.settings.application.SettingsConflictException;
+import com.luis_jsx.bistro_360.config.settings.application.SettingsNotFoundException;
+import com.luis_jsx.bistro_360.config.settings.application.SettingsVersionConflictException;
 import com.luis_jsx.bistro_360.menu.application.CategoryNameTakenException;
 import com.luis_jsx.bistro_360.menu.application.CategoryNotFoundException;
 import com.luis_jsx.bistro_360.menu.application.CategorySlugTakenException;
@@ -172,6 +175,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(CategoryVersionConflictException.class)
 	ResponseEntity<Object> handleCategoryVersionConflict(CategoryVersionConflictException ex, WebRequest request) {
 		return response(HttpStatus.CONFLICT, "CATEGORY_VERSION_CONFLICT", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(SettingsNotFoundException.class)
+	ResponseEntity<Object> handleSettingsNotFound(SettingsNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "SETTINGS_NOT_FOUND", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(SettingsVersionConflictException.class)
+	ResponseEntity<Object> handleSettingsVersionConflict(SettingsVersionConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "SETTINGS_VERSION_CONFLICT", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(SettingsConflictException.class)
+	ResponseEntity<Object> handleSettingsConflict(SettingsConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "SETTINGS_CONFLICT", ex.getMessage(), request);
 	}
 
 	@ExceptionHandler(InvalidSortException.class)
