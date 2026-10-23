@@ -1,4 +1,4 @@
-package com.luis_jsx.bistro_360.config.settings;
+package com.luis_jsx.bistro_360.config;
 
 import java.time.Clock;
 
@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-public class SettingsClockConfig {
+public class ClockConfig {
 
 	@Bean
 	Clock clock() {

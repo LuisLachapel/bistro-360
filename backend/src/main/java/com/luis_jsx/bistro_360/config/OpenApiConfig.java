@@ -14,6 +14,6 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 		type = SecuritySchemeType.HTTP,
 		scheme = "bearer",
 		bearerFormat = "JWT",
-		description = "Declarative bearer token. JWT validation is not implemented in this milestone.")
+		description = "JWT access token obtained from POST /api/v1/auth/login or POST /api/v1/auth/refresh.")
 public class OpenApiConfig {
 }

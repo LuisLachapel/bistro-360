@@ -1,4 +1,4 @@
-package com.luis_jsx.bistro_360.menu;
+package com.luis_jsx.bistro_360.schema;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -109,6 +109,87 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		assertThat(seed.get("tip_rate").toString()).isEqualTo("0.1000");
 		assertThat(seed.get("updated_at")).isInstanceOf(LocalDateTime.class);
 		assertThat(((Number) seed.get("version")).intValue()).isZero();
+
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success = 1", Integer.class))
+				.isEqualTo(1);
+
+		Map<String, ColumnInfo> roles = columns(schema, "roles");
+		assertThat(roles).hasSize(3);
+		assertColumn(roles, "id", "smallint", "NO", null, "");
+		assertColumn(roles, "code", "varchar(20)", "NO", null, "");
+		assertColumn(roles, "name", "varchar(40)", "NO", null, "");
+
+		Map<String, ColumnInfo> users = columns(schema, "users");
+		assertThat(users).hasSize(9);
+		assertColumn(users, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(users, "email", "varchar(160)", "NO", null, "");
+		assertColumn(users, "password_hash", "varchar(100)", "NO", null, "");
+		assertColumn(users, "full_name", "varchar(120)", "NO", null, "");
+		assertColumn(users, "enabled", "tinyint(1)", "NO", "1", "");
+		assertColumn(users, "last_login_at", "datetime(6)", "YES", null, "");
+		assertColumn(users, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(users, "updated_at", "datetime(6)", "NO", null, "");
+		assertColumn(users, "version", "int", "NO", "0", "");
+		assertThat(users.get("email").collationName()).isEqualTo("utf8mb4_0900_ai_ci");
+
+		Map<String, ColumnInfo> userRoles = columns(schema, "user_roles");
+		assertThat(userRoles).hasSize(2);
+		assertColumn(userRoles, "user_id", "bigint", "NO", null, "");
+		assertColumn(userRoles, "role_id", "smallint", "NO", null, "");
+
+		Map<String, ColumnInfo> refreshToken = columns(schema, "refresh_token");
+		assertThat(refreshToken).hasSize(10);
+		assertColumn(refreshToken, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(refreshToken, "family_id", "char(36)", "NO", null, "");
+		assertColumn(refreshToken, "token_hash", "char(64)", "NO", null, "");
+		assertColumn(refreshToken, "user_id", "bigint", "NO", null, "");
+		assertColumn(refreshToken, "issued_at", "datetime(6)", "NO", null, "");
+		assertColumn(refreshToken, "expires_at", "datetime(6)", "NO", null, "");
+		assertColumn(refreshToken, "revoked_at", "datetime(6)", "YES", null, "");
+		assertColumn(refreshToken, "replaced_by_id", "bigint", "YES", null, "");
+		assertColumn(refreshToken, "user_agent", "varchar(255)", "YES", null, "");
+		assertColumn(refreshToken, "ip", "varchar(45)", "YES", null, "");
+
+		assertThat(tableCollation(schema, "roles")).isEqualTo("utf8mb4_0900_ai_ci");
+		assertThat(tableCollation(schema, "users")).isEqualTo("utf8mb4_0900_ai_ci");
+		assertThat(tableCollation(schema, "user_roles")).isEqualTo("utf8mb4_0900_ai_ci");
+		assertThat(tableCollation(schema, "refresh_token")).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertIndexes(schema, "roles",
+				Map.of(
+						"PRIMARY", new IndexInfo(true, List.of("id")),
+						"uk_roles_code", new IndexInfo(true, List.of("code"))));
+		assertIndexes(schema, "users",
+				Map.of(
+						"PRIMARY", new IndexInfo(true, List.of("id")),
+						"uk_users_email", new IndexInfo(true, List.of("email"))));
+		assertIndexes(schema, "user_roles",
+				Map.of(
+						"PRIMARY", new IndexInfo(true, List.of("user_id", "role_id")),
+						"idx_user_roles_role_user", new IndexInfo(false, List.of("role_id", "user_id"))));
+		assertIndexes(schema, "refresh_token",
+				Map.of(
+						"PRIMARY", new IndexInfo(true, List.of("id")),
+						"uk_refresh_token_hash", new IndexInfo(true, List.of("token_hash")),
+						"idx_refresh_token_family", new IndexInfo(false, List.of("family_id")),
+						"idx_refresh_token_user", new IndexInfo(false, List.of("user_id")),
+						"idx_refresh_token_replaced_by", new IndexInfo(false, List.of("replaced_by_id"))));
+
+		assertForeignKeys(schema, "user_roles", Map.of(
+				"fk_user_roles_user", new ForeignKeyInfo("users", "id"),
+				"fk_user_roles_role", new ForeignKeyInfo("roles", "id")));
+		assertForeignKeys(schema, "refresh_token", Map.of(
+				"fk_refresh_token_user", new ForeignKeyInfo("users", "id"),
+				"fk_refresh_token_replaced_by", new ForeignKeyInfo("refresh_token", "id")));
+
+		List<Map<String, Object>> roleSeed = jdbcTemplate.queryForList(
+				"SELECT id, code, name FROM roles ORDER BY id");
+		assertThat(roleSeed).hasSize(4);
+		assertThat(roleSeed).extracting(row -> row.get("code"))
+				.containsExactly("ADMIN", "MANAGER", "HOST", "WAITER");
+		assertThat(roleSeed).extracting(row -> ((Number) row.get("id")).intValue())
+				.containsExactly(1, 2, 3, 4);
 	}
 
 	private Map<String, ColumnInfo> columns(String schema, String table) {
@@ -160,6 +241,22 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		});
 	}
 
+	private void assertForeignKeys(String schema, String table, Map<String, ForeignKeyInfo> expected) {
+		Map<String, ForeignKeyInfo> actual = new LinkedHashMap<>();
+		jdbcTemplate.query("""
+				SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+				FROM information_schema.KEY_COLUMN_USAGE
+				WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL
+				ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION
+				""", rs -> {
+			actual.put(rs.getString("CONSTRAINT_NAME"), new ForeignKeyInfo(
+					rs.getString("REFERENCED_TABLE_NAME"),
+					rs.getString("REFERENCED_COLUMN_NAME")));
+		}, schema, table);
+
+		assertThat(actual).isEqualTo(expected);
+	}
+
 	private Map<String, String> checks(String schema, String table) {
 		Map<String, String> checks = new LinkedHashMap<>();
 		jdbcTemplate.query("""
@@ -202,5 +299,8 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 	}
 
 	private record IndexInfo(boolean unique, List<String> columns) {
+	}
+
+	private record ForeignKeyInfo(String table, String column) {
 	}
 }

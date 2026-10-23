@@ -27,6 +27,15 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import com.luis_jsx.bistro_360.auth.application.InvalidCredentialsException;
+import com.luis_jsx.bistro_360.auth.application.InvalidRoleException;
+import com.luis_jsx.bistro_360.auth.application.LastAdminProtectedException;
+import com.luis_jsx.bistro_360.auth.application.RefreshTokenInvalidException;
+import com.luis_jsx.bistro_360.auth.application.RefreshTokenReusedException;
+import com.luis_jsx.bistro_360.auth.application.UserConflictException;
+import com.luis_jsx.bistro_360.auth.application.UserEmailTakenException;
+import com.luis_jsx.bistro_360.auth.application.UserNotFoundException;
+import com.luis_jsx.bistro_360.auth.application.UserVersionConflictException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsConflictException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsNotFoundException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsVersionConflictException;
@@ -155,6 +164,54 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 			problem.setProperty("code", codeFor(statusCode));
 		}
 		return super.handleExceptionInternal(ex, problem, headers, statusCode, request);
+	}
+
+	@ExceptionHandler(InvalidCredentialsException.class)
+	ResponseEntity<Object> handleInvalidCredentials(InvalidCredentialsException ex, WebRequest request) {
+		return response(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid credentials", request);
+	}
+
+	@ExceptionHandler(RefreshTokenReusedException.class)
+	ResponseEntity<Object> handleRefreshTokenReused(RefreshTokenReusedException ex, WebRequest request) {
+		return response(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_REUSED", "Refresh token was reused", request);
+	}
+
+	@ExceptionHandler(RefreshTokenInvalidException.class)
+	ResponseEntity<Object> handleRefreshTokenInvalid(RefreshTokenInvalidException ex, WebRequest request) {
+		return response(HttpStatus.UNAUTHORIZED, "REFRESH_TOKEN_INVALID", "Refresh token is invalid", request);
+	}
+
+	@ExceptionHandler(UserNotFoundException.class)
+	ResponseEntity<Object> handleUserNotFound(UserNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "User not found", request);
+	}
+
+	@ExceptionHandler(UserEmailTakenException.class)
+	ResponseEntity<Object> handleUserEmailTaken(UserEmailTakenException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "USER_EMAIL_TAKEN", "Email is already registered", request);
+	}
+
+	@ExceptionHandler(UserVersionConflictException.class)
+	ResponseEntity<Object> handleUserVersionConflict(UserVersionConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "USER_VERSION_CONFLICT", "User version conflict", request);
+	}
+
+	@ExceptionHandler(UserConflictException.class)
+	ResponseEntity<Object> handleUserConflict(UserConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "USER_CONFLICT", "User conflicts with existing data", request);
+	}
+
+	@ExceptionHandler(LastAdminProtectedException.class)
+	ResponseEntity<Object> handleLastAdminProtected(LastAdminProtectedException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "LAST_ADMIN_PROTECTED",
+				"At least one active administrator is required", request);
+	}
+
+	@ExceptionHandler(InvalidRoleException.class)
+	ResponseEntity<Object> handleInvalidRole(InvalidRoleException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
+		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), "Invalid role")));
+		return response(HttpStatus.BAD_REQUEST, problem);
 	}
 
 	@ExceptionHandler(CategoryNotFoundException.class)
