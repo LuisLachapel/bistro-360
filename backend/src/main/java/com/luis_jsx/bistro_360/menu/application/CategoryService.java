@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -116,7 +117,11 @@ public class CategoryService {
 		if (!changed) {
 			return categoryMapper.toResponse(category);
 		}
-		return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
+		try {
+			return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
+		} catch (OptimisticLockingFailureException ex) {
+			throw new CategoryVersionConflictException();
+		}
 	}
 
 	@Transactional(isolation = Isolation.READ_COMMITTED)
@@ -126,7 +131,11 @@ public class CategoryService {
 			return;
 		}
 		category.deactivate();
-		categoryRepository.saveAndFlush(category);
+		try {
+			categoryRepository.saveAndFlush(category);
+		} catch (OptimisticLockingFailureException ex) {
+			throw new CategoryVersionConflictException();
+		}
 	}
 
 	private static void validateSort(Sort sort) {

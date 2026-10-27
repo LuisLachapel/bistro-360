@@ -192,6 +192,51 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 				.containsExactly(1, 2, 3, 4);
 	}
 
+	@Test
+	void migrationV3CreatesDishSchema() {
+		String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
+
+		// El contenedor singleton se comparte con los tests de API; los datos residuales
+		// son suyos, no de la migración. Comprobamos semillas tras limpiarlos.
+		jdbcTemplate.update("DELETE FROM dish");
+
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success = 1", Integer.class))
+				.isEqualTo(1);
+
+		Map<String, ColumnInfo> dish = columns(schema, "dish");
+		assertThat(dish).hasSize(11);
+		assertColumn(dish, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(dish, "category_id", "bigint", "NO", null, "");
+		assertColumn(dish, "name", "varchar(120)", "NO", null, "");
+		assertColumn(dish, "description", "text", "YES", null, "");
+		assertColumn(dish, "price", "decimal(10,2)", "NO", null, "");
+		assertColumn(dish, "image_url", "varchar(500)", "YES", null, "");
+		assertColumn(dish, "available", "tinyint(1)", "NO", "1", "");
+		assertColumn(dish, "deleted_at", "datetime(6)", "YES", null, "");
+		assertColumn(dish, "version", "int", "NO", "0", "");
+		assertColumn(dish, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(dish, "updated_at", "datetime(6)", "NO", null, "");
+		assertThat(dish.get("name").collationName()).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertThat(tableCollation(schema, "dish")).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertIndexes(schema, "dish", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"idx_dish_category_availability",
+				new IndexInfo(false, List.of("category_id", "available", "deleted_at")),
+				"idx_dish_name", new IndexInfo(false, List.of("name"))));
+
+		assertForeignKeys(schema, "dish", Map.of(
+				"fk_dish_category", new ForeignKeyInfo("category", "id")));
+
+		Map<String, String> checks = checks(schema, "dish");
+		assertThat(checks).hasSize(1);
+		assertThat(checks.get("chk_dish_price")).contains("price", ">=0");
+
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dish", Integer.class)).isZero();
+	}
+
 	private Map<String, ColumnInfo> columns(String schema, String table) {
 		Map<String, ColumnInfo> columns = new LinkedHashMap<>();
 		jdbcTemplate.query("""

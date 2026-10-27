@@ -8,13 +8,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
@@ -43,6 +41,10 @@ import com.luis_jsx.bistro_360.menu.application.CategoryNameTakenException;
 import com.luis_jsx.bistro_360.menu.application.CategoryNotFoundException;
 import com.luis_jsx.bistro_360.menu.application.CategorySlugTakenException;
 import com.luis_jsx.bistro_360.menu.application.CategoryVersionConflictException;
+import com.luis_jsx.bistro_360.menu.application.DishConflictException;
+import com.luis_jsx.bistro_360.menu.application.DishNotFoundException;
+import com.luis_jsx.bistro_360.menu.application.DishVersionConflictException;
+import com.luis_jsx.bistro_360.menu.application.InvalidDishCategoryException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -234,6 +236,28 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		return response(HttpStatus.CONFLICT, "CATEGORY_VERSION_CONFLICT", ex.getMessage(), request);
 	}
 
+	@ExceptionHandler(DishNotFoundException.class)
+	ResponseEntity<Object> handleDishNotFound(DishNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "DISH_NOT_FOUND", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(DishVersionConflictException.class)
+	ResponseEntity<Object> handleDishVersionConflict(DishVersionConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "DISH_VERSION_CONFLICT", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(DishConflictException.class)
+	ResponseEntity<Object> handleDishConflict(DishConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "DISH_CONFLICT", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(InvalidDishCategoryException.class)
+	ResponseEntity<Object> handleInvalidDishCategory(InvalidDishCategoryException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
+		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), "Category does not exist")));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
 	@ExceptionHandler(SettingsNotFoundException.class)
 	ResponseEntity<Object> handleSettingsNotFound(SettingsNotFoundException ex, WebRequest request) {
 		return response(HttpStatus.NOT_FOUND, "SETTINGS_NOT_FOUND", ex.getMessage(), request);
@@ -273,17 +297,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 		}
 		log.error("Unexpected data integrity violation", ex);
 		return response(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_ERROR, "Unexpected error", request);
-	}
-
-	@ExceptionHandler(ObjectOptimisticLockingFailureException.class)
-	ResponseEntity<Object> handleObjectOptimisticLock(ObjectOptimisticLockingFailureException ex,
-			WebRequest request) {
-		return response(HttpStatus.CONFLICT, "CATEGORY_VERSION_CONFLICT", "Category version conflict", request);
-	}
-
-	@ExceptionHandler(OptimisticLockingFailureException.class)
-	ResponseEntity<Object> handleOptimisticLock(OptimisticLockingFailureException ex, WebRequest request) {
-		return response(HttpStatus.CONFLICT, "CATEGORY_VERSION_CONFLICT", "Category version conflict", request);
 	}
 
 	@ExceptionHandler(AuthenticationException.class)
