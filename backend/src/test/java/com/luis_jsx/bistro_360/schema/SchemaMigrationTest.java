@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -21,6 +22,21 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	JdbcTemplate jdbcTemplate;
+
+	@BeforeEach
+	void resetSeedState() {
+		// La DB es un contenedor singleton compartido por toda la suite: los
+		// tests de API mutan el seed y dejan filas sueltas; las verificaciones
+		// de esquema/seed de este test requieren el estado original de V1–V4.
+		jdbcTemplate.update("DELETE FROM opening_hours");
+		jdbcTemplate.update("DELETE FROM idempotency_key WHERE expires_at IS NOT NULL OR TRUE");
+		jdbcTemplate.update("""
+				UPDATE restaurant_config SET timezone = 'America/Santo_Domingo', currency = 'DOP',
+					slot_minutes = 30, meal_duration_minutes = 90, reservation_hold_minutes = 15,
+					cancellation_window_hours = 24, tax_rate = 0.1800, tip_rate = 0.1000, version = 0
+				WHERE id = 1
+				""");
+	}
 
 	@Test
 	void migrationCreatesExpectedSchemaAndSeed() {
@@ -235,6 +251,213 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		assertThat(checks.get("chk_dish_price")).contains("price", ">=0");
 
 		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dish", Integer.class)).isZero();
+	}
+
+	@Test
+	void migrationV4CreatesDiningAndReservationSchema() {
+		String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
+
+		// El contenedor singleton se comparte con los tests de API; limpiamos datos
+		// residuales en orden de depedencias FK antes de asertar sobre el esquema.
+		jdbcTemplate.update("DELETE FROM reservation_slot");
+		jdbcTemplate.update("UPDATE table_occupancy SET reservation_id = NULL");
+		jdbcTemplate.update("DELETE FROM table_occupancy");
+		jdbcTemplate.update("DELETE FROM reservation_table");
+		jdbcTemplate.update("DELETE FROM reservation");
+		jdbcTemplate.update("DELETE FROM customer");
+
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = 1", Integer.class))
+				.isEqualTo(1);
+
+		Map<String, ColumnInfo> restaurantTable = columns(schema, "restaurant_table");
+		assertThat(restaurantTable).hasSize(10);
+		assertColumn(restaurantTable, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(restaurantTable, "code", "varchar(20)", "NO", null, "");
+		assertColumn(restaurantTable, "capacity", "tinyint unsigned", "NO", null, "");
+		assertColumn(restaurantTable, "zone", "varchar(40)", "YES", null, "");
+		assertColumn(restaurantTable, "status", "varchar(20)", "NO", "AVAILABLE", "");
+		assertColumn(restaurantTable, "active", "tinyint(1)", "NO", "1", "");
+		assertColumn(restaurantTable, "unique_code", "varchar(20)", "YES", null, "STORED GENERATED");
+		assertColumn(restaurantTable, "version", "int", "NO", "0", "");
+		assertColumn(restaurantTable, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(restaurantTable, "updated_at", "datetime(6)", "NO", null, "");
+		assertThat(restaurantTable.get("unique_code").generationExpression().toLowerCase(Locale.ROOT))
+				.contains("if(", "active", "code", "null");
+
+		Map<String, ColumnInfo> customer = columns(schema, "customer");
+		assertThat(customer).hasSize(7);
+		assertColumn(customer, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(customer, "full_name", "varchar(120)", "NO", null, "");
+		assertColumn(customer, "email", "varchar(160)", "YES", null, "");
+		assertColumn(customer, "phone", "varchar(30)", "YES", null, "");
+		assertColumn(customer, "version", "int", "NO", "0", "");
+		assertColumn(customer, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(customer, "updated_at", "datetime(6)", "NO", null, "");
+
+		Map<String, ColumnInfo> reservation = columns(schema, "reservation");
+		assertThat(reservation).hasSize(15);
+		assertColumn(reservation, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(reservation, "code", "char(10)", "NO", null, "");
+		assertColumn(reservation, "customer_id", "bigint", "NO", null, "");
+		assertColumn(reservation, "reservation_date", "date", "NO", null, "");
+		assertColumn(reservation, "start_time", "time", "NO", null, "");
+		assertColumn(reservation, "end_time", "time", "NO", null, "");
+		assertColumn(reservation, "crosses_midnight", "tinyint(1)", "NO", "0", "");
+		assertColumn(reservation, "party_size", "smallint unsigned", "NO", null, "");
+		assertColumn(reservation, "status", "varchar(20)", "NO", "PENDING", "");
+		assertColumn(reservation, "notes", "varchar(500)", "YES", null, "");
+		assertColumn(reservation, "hold_expires_at", "datetime(6)", "YES", null, "");
+		assertColumn(reservation, "cancelled_at", "datetime(6)", "YES", null, "");
+		assertColumn(reservation, "version", "int", "NO", "0", "");
+		assertColumn(reservation, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(reservation, "updated_at", "datetime(6)", "NO", null, "");
+
+		assertThat(columns(schema, "reservation_table")).hasSize(2);
+		assertColumn(columns(schema, "reservation_table"), "reservation_id", "bigint", "NO", null, "");
+		assertColumn(columns(schema, "reservation_table"), "table_id", "bigint", "NO", null, "");
+
+		Map<String, ColumnInfo> slot = columns(schema, "reservation_slot");
+		assertThat(slot).hasSize(7);
+		assertColumn(slot, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(slot, "reservation_id", "bigint", "NO", null, "");
+		assertColumn(slot, "table_id", "bigint", "NO", null, "");
+		assertColumn(slot, "slot_date", "date", "NO", null, "");
+		assertColumn(slot, "slot_start", "time", "NO", null, "");
+		assertColumn(slot, "released_at", "datetime(6)", "YES", null, "");
+		assertColumn(slot, "active_slot", "tinyint", "YES", null, "STORED GENERATED");
+		assertThat(slot.get("active_slot").generationExpression().toLowerCase(Locale.ROOT))
+				.contains("if(", "released_at", "null");
+
+		Map<String, ColumnInfo> occupancy = columns(schema, "table_occupancy");
+		assertThat(occupancy).hasSize(8);
+		assertColumn(occupancy, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(occupancy, "table_id", "bigint", "NO", null, "");
+		assertColumn(occupancy, "reservation_id", "bigint", "YES", null, "");
+		assertColumn(occupancy, "order_id", "bigint", "YES", null, "");
+		assertColumn(occupancy, "seated_at", "datetime(6)", "NO", null, "");
+		assertColumn(occupancy, "expected_release_at", "datetime(6)", "YES", null, "");
+		assertColumn(occupancy, "released_at", "datetime(6)", "YES", null, "");
+		assertColumn(occupancy, "active_table_id", "bigint", "YES", null, "STORED GENERATED");
+		assertThat(occupancy.get("active_table_id").generationExpression().toLowerCase(Locale.ROOT))
+				.contains("if(", "released_at", "table_id", "null");
+
+		Map<String, ColumnInfo> openingHours = columns(schema, "opening_hours");
+		assertThat(openingHours).hasSize(9);
+		assertColumn(openingHours, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(openingHours, "day_of_week", "tinyint unsigned", "NO", null, "");
+		assertColumn(openingHours, "opens_at", "time", "NO", null, "");
+		assertColumn(openingHours, "closes_at", "time", "NO", null, "");
+		assertColumn(openingHours, "crosses_midnight", "tinyint(1)", "NO", "0", "");
+		assertColumn(openingHours, "active", "tinyint(1)", "NO", "1", "");
+		assertColumn(openingHours, "version", "int", "NO", "0", "");
+		assertColumn(openingHours, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(openingHours, "updated_at", "datetime(6)", "NO", null, "");
+
+		Map<String, ColumnInfo> idempotency = columns(schema, "idempotency_key");
+		assertThat(idempotency).hasSize(10);
+		assertColumn(idempotency, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(idempotency, "scope", "varchar(40)", "NO", null, "");
+		assertColumn(idempotency, "key_value", "varchar(80)", "NO", null, "");
+		assertColumn(idempotency, "request_hash", "char(64)", "NO", null, "");
+		assertColumn(idempotency, "state", "varchar(20)", "NO", "PROCESSING", "");
+		assertColumn(idempotency, "response_status", "smallint", "YES", null, "");
+		assertColumn(idempotency, "response_body", "json", "YES", null, "");
+		assertColumn(idempotency, "created_at", "datetime(6)", "NO", null, "");
+		assertColumn(idempotency, "completed_at", "datetime(6)", "YES", null, "");
+		assertColumn(idempotency, "expires_at", "datetime(6)", "NO", null, "");
+
+		for (String table : List.of("restaurant_table", "customer", "reservation", "reservation_table",
+				"reservation_slot", "table_occupancy", "opening_hours", "idempotency_key")) {
+			assertThat(tableCollation(schema, table)).isEqualTo("utf8mb4_0900_ai_ci");
+		}
+
+		assertIndexes(schema, "restaurant_table", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_restaurant_table_unique_code", new IndexInfo(true, List.of("unique_code")),
+				"idx_restaurant_table_zone", new IndexInfo(false, List.of("zone"))));
+		assertIndexes(schema, "customer", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"idx_customer_email", new IndexInfo(false, List.of("email")),
+				"idx_customer_phone", new IndexInfo(false, List.of("phone"))));
+		assertIndexes(schema, "reservation", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_reservation_code", new IndexInfo(true, List.of("code")),
+				"idx_reservation_date_status", new IndexInfo(false, List.of("reservation_date", "status")),
+				"idx_reservation_status_hold", new IndexInfo(false, List.of("status", "hold_expires_at")),
+				"idx_reservation_customer_date", new IndexInfo(false, List.of("customer_id", "reservation_date"))));
+		assertIndexes(schema, "reservation_table", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("reservation_id", "table_id")),
+				"fk_reservation_table_table", new IndexInfo(false, List.of("table_id"))));
+		assertIndexes(schema, "reservation_slot", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_reservation_slot_active",
+				new IndexInfo(true, List.of("table_id", "slot_date", "slot_start", "active_slot")),
+				"idx_reservation_slot_window", new IndexInfo(false, List.of("slot_date", "table_id", "released_at")),
+				"fk_reservation_slot_reservation", new IndexInfo(false, List.of("reservation_id"))));
+		assertIndexes(schema, "table_occupancy", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_table_occupancy_active", new IndexInfo(true, List.of("active_table_id")),
+				"idx_table_occupancy_table_released", new IndexInfo(false, List.of("table_id", "released_at")),
+				"idx_table_occupancy_reservation", new IndexInfo(false, List.of("reservation_id")),
+				"idx_table_occupancy_order", new IndexInfo(false, List.of("order_id"))));
+		assertIndexes(schema, "opening_hours", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_opening_hours_day_opens", new IndexInfo(true, List.of("day_of_week", "opens_at"))));
+		assertIndexes(schema, "idempotency_key", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_idempotency_scope_key", new IndexInfo(true, List.of("scope", "key_value")),
+				"idx_idempotency_expires", new IndexInfo(false, List.of("expires_at"))));
+
+		assertForeignKeys(schema, "reservation", Map.of(
+				"fk_reservation_customer", new ForeignKeyInfo("customer", "id")));
+		assertForeignKeys(schema, "reservation_table", Map.of(
+				"fk_reservation_table_reservation", new ForeignKeyInfo("reservation", "id"),
+				"fk_reservation_table_table", new ForeignKeyInfo("restaurant_table", "id")));
+		assertForeignKeys(schema, "reservation_slot", Map.of(
+				"fk_reservation_slot_reservation", new ForeignKeyInfo("reservation", "id"),
+				"fk_reservation_slot_table", new ForeignKeyInfo("restaurant_table", "id")));
+		assertForeignKeys(schema, "table_occupancy", Map.of(
+				"fk_table_occupancy_table", new ForeignKeyInfo("restaurant_table", "id"),
+				"fk_table_occupancy_reservation", new ForeignKeyInfo("reservation", "id")));
+
+		Map<String, String> rtChecks = checks(schema, "restaurant_table");
+		assertThat(rtChecks).hasSize(2);
+		assertThat(rtChecks.get("chk_restaurant_table_capacity")).contains("capacity", "between1and20");
+		assertThat(rtChecks.get("chk_restaurant_table_status")).contains("status", "in");
+
+		Map<String, String> custChecks = checks(schema, "customer");
+		assertThat(custChecks).hasSize(1);
+		assertThat(custChecks.get("chk_customer_contact")).contains("email", "isnotnull", "orphone", "isnotnull");
+
+		Map<String, String> resChecks = checks(schema, "reservation");
+		assertThat(resChecks).hasSize(2);
+		assertThat(resChecks.get("chk_reservation_crosses_midnight"))
+				.contains("crosses_midnight", "+0", "end_time", "start_time");
+		assertThat(resChecks.get("chk_reservation_party_size")).contains("party_size", ">0");
+
+		Map<String, String> slotChecks = checks(schema, "reservation_slot");
+		assertThat(slotChecks).hasSize(1);
+		assertThat(slotChecks.get("chk_reservation_slot_minute")).contains("minute", "in0,30");
+
+		Map<String, String> occChecks = checks(schema, "table_occupancy");
+		assertThat(occChecks).hasSize(1);
+		assertThat(occChecks.get("chk_table_occupancy_source"))
+				.contains("reservation_id", "isnotnull", "order_id", "isnotnull");
+
+		Map<String, String> ohChecks = checks(schema, "opening_hours");
+		assertThat(ohChecks).hasSize(2);
+		assertThat(ohChecks.get("chk_opening_hours_day")).contains("day_of_week", "between1and7");
+		assertThat(ohChecks.get("chk_opening_hours_cross")).contains("crosses_midnight", "+0",
+				"closes_at", "opens_at");
+
+		Map<String, String> idemChecks = checks(schema, "idempotency_key");
+		assertThat(idemChecks).hasSize(1);
+		assertThat(idemChecks.get("chk_idempotency_state")).contains("state", "processing", "completed");
+
+		// Sin seed: el restaurante arranca sin horarios configurados.
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM opening_hours", Integer.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_key", Integer.class)).isZero();
 	}
 
 	private Map<String, ColumnInfo> columns(String schema, String table) {

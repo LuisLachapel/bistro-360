@@ -37,6 +37,13 @@ import com.luis_jsx.bistro_360.auth.application.UserVersionConflictException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsConflictException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsNotFoundException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsVersionConflictException;
+import com.luis_jsx.bistro_360.dining.application.OccupancyNotFoundException;
+import com.luis_jsx.bistro_360.dining.application.OpeningHoursConflictException;
+import com.luis_jsx.bistro_360.dining.application.OpeningHoursNotFoundException;
+import com.luis_jsx.bistro_360.dining.application.TableCodeTakenException;
+import com.luis_jsx.bistro_360.dining.application.TableNotFoundException;
+import com.luis_jsx.bistro_360.dining.application.TableOccupiedException;
+import com.luis_jsx.bistro_360.dining.application.TableVersionConflictException;
 import com.luis_jsx.bistro_360.menu.application.CategoryNameTakenException;
 import com.luis_jsx.bistro_360.menu.application.CategoryNotFoundException;
 import com.luis_jsx.bistro_360.menu.application.CategorySlugTakenException;
@@ -45,6 +52,19 @@ import com.luis_jsx.bistro_360.menu.application.DishConflictException;
 import com.luis_jsx.bistro_360.menu.application.DishNotFoundException;
 import com.luis_jsx.bistro_360.menu.application.DishVersionConflictException;
 import com.luis_jsx.bistro_360.menu.application.InvalidDishCategoryException;
+import com.luis_jsx.bistro_360.reservation.application.BusinessRuleViolationException;
+import com.luis_jsx.bistro_360.reservation.application.IdempotencyInProgressException;
+import com.luis_jsx.bistro_360.reservation.application.IdempotencyKeyReuseException;
+import com.luis_jsx.bistro_360.reservation.application.InvalidContactException;
+import com.luis_jsx.bistro_360.reservation.application.InvalidCustomerContactException;
+import com.luis_jsx.bistro_360.reservation.application.MissingIdempotencyKeyException;
+import com.luis_jsx.bistro_360.reservation.application.ReservationVersionConflictException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.CustomerNotFoundException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.HoldExpiredException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.OutOfOperatingHoursException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.ReservationNotFoundException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.ReservationTransitionException;
+import com.luis_jsx.bistro_360.reservation.domain.exception.SlotTakenException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -255,6 +275,135 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	ResponseEntity<Object> handleInvalidDishCategory(InvalidDishCategoryException ex, WebRequest request) {
 		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
 		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), "Category does not exist")));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(TableNotFoundException.class)
+	ResponseEntity<Object> handleTableNotFound(TableNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "TABLE_NOT_FOUND", "Table does not exist", request);
+	}
+
+	@ExceptionHandler(TableCodeTakenException.class)
+	ResponseEntity<Object> handleTableCodeTaken(TableCodeTakenException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "TABLE_CODE_TAKEN", "Table code is already in use", request);
+	}
+
+	@ExceptionHandler(TableVersionConflictException.class)
+	ResponseEntity<Object> handleTableVersionConflict(TableVersionConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "TABLE_VERSION_CONFLICT", "The table was modified concurrently", request);
+	}
+
+	@ExceptionHandler(TableOccupiedException.class)
+	ResponseEntity<Object> handleTableOccupied(TableOccupiedException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "TABLE_OCCUPIED", "Table is not available", request);
+	}
+
+	@ExceptionHandler(OccupancyNotFoundException.class)
+	ResponseEntity<Object> handleOccupancyNotFound(OccupancyNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "OCCUPANCY_NOT_FOUND", "Occupancy does not exist or is not active",
+				request);
+	}
+
+	@ExceptionHandler(OpeningHoursNotFoundException.class)
+	ResponseEntity<Object> handleOpeningHoursNotFound(OpeningHoursNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "OPENING_HOURS_NOT_FOUND", "Operating-hour window does not exist",
+				request);
+	}
+
+	@ExceptionHandler(OpeningHoursConflictException.class)
+	ResponseEntity<Object> handleOpeningHoursConflict(OpeningHoursConflictException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "OPENING_HOURS_CONFLICT",
+				"Operating-hour window conflicts with an existing one", request);
+	}
+
+	@ExceptionHandler(com.luis_jsx.bistro_360.dining.application.OpeningHoursInvalidWindowException.class)
+	ResponseEntity<Object> handleOpeningHoursInvalidWindow(
+			com.luis_jsx.bistro_360.dining.application.OpeningHoursInvalidWindowException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
+		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), ex.getMessage())));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(ReservationNotFoundException.class)
+	ResponseEntity<Object> handleReservationNotFound(ReservationNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "RESERVATION_NOT_FOUND", "Reservation does not exist", request);
+	}
+
+	@ExceptionHandler(ReservationVersionConflictException.class)
+	ResponseEntity<Object> handleReservationVersionConflict(ReservationVersionConflictException ex,
+			WebRequest request) {
+		return response(HttpStatus.CONFLICT, "RESERVATION_VERSION_CONFLICT",
+				"The reservation was modified concurrently", request);
+	}
+
+	@ExceptionHandler(SlotTakenException.class)
+	ResponseEntity<Object> handleSlotTaken(SlotTakenException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "SLOT_TAKEN", "The slot is no longer available", request);
+	}
+
+	@ExceptionHandler(ReservationTransitionException.class)
+	ResponseEntity<Object> handleReservationTransition(ReservationTransitionException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "INVALID_STATE_TRANSITION", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(IdempotencyInProgressException.class)
+	ResponseEntity<Object> handleIdempotencyInProgress(IdempotencyInProgressException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS",
+				"An identical request is still being processed", request);
+	}
+
+	@ExceptionHandler(IdempotencyKeyReuseException.class)
+	ResponseEntity<Object> handleIdempotencyKeyReuse(IdempotencyKeyReuseException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+				"Idempotency key was already used with a different payload", request);
+	}
+
+	@ExceptionHandler(HoldExpiredException.class)
+	ResponseEntity<Object> handleHoldExpired(HoldExpiredException ex, WebRequest request) {
+		return response(HttpStatus.GONE, "HOLD_EXPIRED", "The hold on this reservation expired", request);
+	}
+
+	@ExceptionHandler(OutOfOperatingHoursException.class)
+	ResponseEntity<Object> handleOutOfOperatingHours(OutOfOperatingHoursException ex, WebRequest request) {
+		return response(HttpStatus.UNPROCESSABLE_ENTITY, "OUT_OF_OPERATING_HOURS",
+				"The requested time is outside operating hours", request);
+	}
+
+	@ExceptionHandler(CustomerNotFoundException.class)
+	ResponseEntity<Object> handleCustomerNotFound(CustomerNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "Customer does not exist", request);
+	}
+
+	@ExceptionHandler(BusinessRuleViolationException.class)
+	ResponseEntity<Object> handleBusinessRuleViolation(BusinessRuleViolationException ex, WebRequest request) {
+		return response(HttpStatus.UNPROCESSABLE_ENTITY, "BUSINESS_RULE_VIOLATION", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(MissingIdempotencyKeyException.class)
+	ResponseEntity<Object> handleMissingIdempotencyKey(MissingIdempotencyKeyException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed",
+				request);
+		problems.setErrors(problem,
+				List.of(new FieldErrorDetail("Idempotency-Key", "Idempotency-Key header is required")));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(InvalidCustomerContactException.class)
+	ResponseEntity<Object> handleInvalidCustomerContact(InvalidCustomerContactException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed",
+				request);
+		problems.setErrors(problem, List.of(
+				new FieldErrorDetail("email", "Email or phone is required"),
+				new FieldErrorDetail("phone", "Email or phone is required")));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(InvalidContactException.class)
+	ResponseEntity<Object> handleInvalidContact(InvalidContactException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed",
+				request);
+		problems.setErrors(problem,
+				List.of(new FieldErrorDetail(ex.getField(), "Invalid phone format")));
 		return response(HttpStatus.BAD_REQUEST, problem);
 	}
 

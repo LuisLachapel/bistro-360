@@ -40,6 +40,8 @@ public class SecurityConfig {
 								"/api/v1/auth/login",
 								"/api/v1/auth/refresh",
 								"/api/v1/menu/**",
+								"/api/v1/availability",
+								"/api/v1/reservations/**",
 								"/v3/api-docs",
 								"/v3/api-docs/**",
 								"/swagger-ui/**",
