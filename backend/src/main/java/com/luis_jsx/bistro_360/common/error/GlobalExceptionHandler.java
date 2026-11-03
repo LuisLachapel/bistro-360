@@ -52,6 +52,11 @@ import com.luis_jsx.bistro_360.menu.application.DishConflictException;
 import com.luis_jsx.bistro_360.menu.application.DishNotFoundException;
 import com.luis_jsx.bistro_360.menu.application.DishVersionConflictException;
 import com.luis_jsx.bistro_360.menu.application.InvalidDishCategoryException;
+import com.luis_jsx.bistro_360.order.application.OrderAlreadyOpenException;
+import com.luis_jsx.bistro_360.order.application.OrderInvalidRequestException;
+import com.luis_jsx.bistro_360.order.application.OrderItemNotFoundException;
+import com.luis_jsx.bistro_360.order.application.OrderNotFoundException;
+import com.luis_jsx.bistro_360.order.application.OrderTransitionException;
 import com.luis_jsx.bistro_360.reservation.application.BusinessRuleViolationException;
 import com.luis_jsx.bistro_360.reservation.application.IdempotencyInProgressException;
 import com.luis_jsx.bistro_360.reservation.application.IdempotencyKeyReuseException;
@@ -275,6 +280,33 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 	ResponseEntity<Object> handleInvalidDishCategory(InvalidDishCategoryException ex, WebRequest request) {
 		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
 		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), "Category does not exist")));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(OrderNotFoundException.class)
+	ResponseEntity<Object> handleOrderNotFound(OrderNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Order does not exist", request);
+	}
+
+	@ExceptionHandler(OrderAlreadyOpenException.class)
+	ResponseEntity<Object> handleOrderAlreadyOpen(OrderAlreadyOpenException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "ORDER_ALREADY_OPEN", "The table already has an open order", request);
+	}
+
+	@ExceptionHandler(OrderItemNotFoundException.class)
+	ResponseEntity<Object> handleOrderItemNotFound(OrderItemNotFoundException ex, WebRequest request) {
+		return response(HttpStatus.NOT_FOUND, "ITEM_NOT_FOUND", "Order item does not exist", request);
+	}
+
+	@ExceptionHandler(OrderTransitionException.class)
+	ResponseEntity<Object> handleOrderTransition(OrderTransitionException ex, WebRequest request) {
+		return response(HttpStatus.CONFLICT, "INVALID_STATE_TRANSITION", ex.getMessage(), request);
+	}
+
+	@ExceptionHandler(OrderInvalidRequestException.class)
+	ResponseEntity<Object> handleOrderInvalidRequest(OrderInvalidRequestException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
+		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), ex.getMessage())));
 		return response(HttpStatus.BAD_REQUEST, problem);
 	}
 

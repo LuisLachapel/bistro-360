@@ -460,6 +460,100 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM idempotency_key", Integer.class)).isZero();
 	}
 
+	@Test
+	void migrationV5CreatesOrderSchema() {
+		String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
+
+		// El contenedor singleton se comparte con los tests de API; limpiamos datos
+		// residuales (hijos primero) antes de asertar sobre el esquema.
+		jdbcTemplate.update("DELETE FROM order_item");
+		jdbcTemplate.update("UPDATE table_occupancy SET order_id = NULL WHERE order_id IS NOT NULL");
+		jdbcTemplate.update("DELETE FROM orders");
+
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE version = '5' AND success = 1", Integer.class))
+				.isEqualTo(1);
+
+		Map<String, ColumnInfo> orders = columns(schema, "orders");
+		assertThat(orders).hasSize(18);
+		assertColumn(orders, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(orders, "reservation_id", "bigint", "YES", null, "");
+		assertColumn(orders, "table_id", "bigint", "YES", null, "");
+		assertColumn(orders, "customer_id", "bigint", "YES", null, "");
+		assertColumn(orders, "channel", "varchar(20)", "NO", null, "");
+		assertColumn(orders, "status", "varchar(20)", "NO", "OPEN", "");
+		assertColumn(orders, "opened_at", "datetime(6)", "NO", null, "");
+		assertColumn(orders, "closed_at", "datetime(6)", "YES", null, "");
+		assertColumn(orders, "business_date", "date", "YES", null, "");
+		assertColumn(orders, "subtotal", "decimal(10,2)", "NO", "0.00", "");
+		assertColumn(orders, "tax", "decimal(10,2)", "NO", "0.00", "");
+		assertColumn(orders, "tip", "decimal(10,2)", "NO", "0.00", "");
+		assertColumn(orders, "total", "decimal(10,2)", "NO", "0.00", "");
+		assertColumn(orders, "created_by", "bigint", "NO", null, "");
+		assertColumn(orders, "cancelled_at", "datetime(6)", "YES", null, "");
+		assertColumn(orders, "cancel_reason", "varchar(255)", "YES", null, "");
+		assertColumn(orders, "version", "int", "NO", "0", "");
+		assertColumn(orders, "open_table_id", "bigint", "YES", null, "STORED GENERATED");
+		assertThat(orders.get("open_table_id").generationExpression().toLowerCase(Locale.ROOT))
+				.contains("if(", "status", "open", "channel", "dine_in", "table_id", "null");
+
+		Map<String, ColumnInfo> orderItem = columns(schema, "order_item");
+		assertThat(orderItem).hasSize(8);
+		assertColumn(orderItem, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(orderItem, "order_id", "bigint", "NO", null, "");
+		assertColumn(orderItem, "dish_id", "bigint", "NO", null, "");
+		assertColumn(orderItem, "dish_name", "varchar(120)", "NO", null, "");
+		assertColumn(orderItem, "unit_price", "decimal(10,2)", "NO", null, "");
+		assertColumn(orderItem, "quantity", "smallint unsigned", "NO", null, "");
+		assertColumn(orderItem, "line_total", "decimal(10,2)", "NO", null, "");
+		assertColumn(orderItem, "notes", "varchar(255)", "YES", null, "");
+
+		assertThat(tableCollation(schema, "orders")).isEqualTo("utf8mb4_0900_ai_ci");
+		assertThat(tableCollation(schema, "order_item")).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertIndexes(schema, "orders", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"uk_orders_open_table", new IndexInfo(true, List.of("open_table_id")),
+				"idx_orders_status_business_date", new IndexInfo(false, List.of("status", "business_date")),
+				"idx_orders_reservation", new IndexInfo(false, List.of("reservation_id")),
+				"idx_orders_customer", new IndexInfo(false, List.of("customer_id")),
+				"idx_orders_table", new IndexInfo(false, List.of("table_id")),
+				"idx_orders_created_by", new IndexInfo(false, List.of("created_by"))));
+		assertIndexes(schema, "order_item", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"idx_order_item_order", new IndexInfo(false, List.of("order_id")),
+				"idx_order_item_dish", new IndexInfo(false, List.of("dish_id"))));
+
+		assertForeignKeys(schema, "orders", Map.of(
+				"fk_orders_reservation", new ForeignKeyInfo("reservation", "id"),
+				"fk_orders_table", new ForeignKeyInfo("restaurant_table", "id"),
+				"fk_orders_customer", new ForeignKeyInfo("customer", "id"),
+				"fk_orders_created_by", new ForeignKeyInfo("users", "id")));
+		assertForeignKeys(schema, "order_item", Map.of(
+				"fk_order_item_order", new ForeignKeyInfo("orders", "id"),
+				"fk_order_item_dish", new ForeignKeyInfo("dish", "id")));
+
+		Map<String, String> orderChecks = checks(schema, "orders");
+		assertThat(orderChecks).hasSize(5);
+		assertThat(orderChecks.get("chk_orders_channel_table"))
+				.contains("channel", "dine_in", "table_id", "isnotnull", "takeout", "delivery");
+		assertThat(orderChecks.get("chk_orders_closed_complete"))
+				.contains("status", "closed", "business_date", "isnotnull", "closed_at", "isnotnull");
+		assertThat(orderChecks.get("chk_orders_cancelled_complete"))
+				.contains("status", "cancelled", "cancelled_at", "isnotnull", "cancel_reason", "isnotnull");
+		assertThat(orderChecks.get("chk_orders_amounts_non_negative"))
+				.contains("subtotal", ">=0", "tax", ">=0", "tip", ">=0", "total", ">=0");
+		assertThat(orderChecks.get("chk_orders_tip_dine_in")).contains("channel", "dine_in", "tip", "=0");
+
+		Map<String, String> itemChecks = checks(schema, "order_item");
+		assertThat(itemChecks).hasSize(1);
+		assertThat(itemChecks.get("chk_order_item_quantity")).contains("quantity", ">0");
+
+		// Sin seed: el restaurante arranca sin pedidos.
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isZero();
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_item", Integer.class)).isZero();
+	}
+
 	private Map<String, ColumnInfo> columns(String schema, String table) {
 		Map<String, ColumnInfo> columns = new LinkedHashMap<>();
 		jdbcTemplate.query("""

@@ -57,6 +57,10 @@ public class TableOccupancy {
 		this.releasedAt = releasedAt;
 	}
 
+	public void linkOrder(Long orderId) {
+		this.orderId = orderId;
+	}
+
 	public boolean isActive() {
 		return releasedAt == null;
 	}

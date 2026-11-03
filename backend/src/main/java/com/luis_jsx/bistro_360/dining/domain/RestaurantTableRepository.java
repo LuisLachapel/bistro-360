@@ -25,6 +25,13 @@ public interface RestaurantTableRepository extends JpaRepository<RestaurantTable
 			""")
 	Optional<RestaurantTable> findActiveById(@Param("id") Long id);
 
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("""
+			select t from RestaurantTable t
+			where t.id = :id
+			""")
+	Optional<RestaurantTable> lockById(@Param("id") Long id);
+
 	@Query(value = """
 			select t from RestaurantTable t
 			where """ + " " + ACTIVE_AND_AVAILABLE + """
