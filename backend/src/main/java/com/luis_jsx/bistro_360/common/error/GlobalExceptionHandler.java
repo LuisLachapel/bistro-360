@@ -57,6 +57,7 @@ import com.luis_jsx.bistro_360.order.application.OrderInvalidRequestException;
 import com.luis_jsx.bistro_360.order.application.OrderItemNotFoundException;
 import com.luis_jsx.bistro_360.order.application.OrderNotFoundException;
 import com.luis_jsx.bistro_360.order.application.OrderTransitionException;
+import com.luis_jsx.bistro_360.report.application.ReportInvalidRequestException;
 import com.luis_jsx.bistro_360.reservation.application.BusinessRuleViolationException;
 import com.luis_jsx.bistro_360.reservation.application.IdempotencyInProgressException;
 import com.luis_jsx.bistro_360.reservation.application.IdempotencyKeyReuseException;
@@ -305,6 +306,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
 	@ExceptionHandler(OrderInvalidRequestException.class)
 	ResponseEntity<Object> handleOrderInvalidRequest(OrderInvalidRequestException ex, WebRequest request) {
+		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
+		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), ex.getMessage())));
+		return response(HttpStatus.BAD_REQUEST, problem);
+	}
+
+	@ExceptionHandler(ReportInvalidRequestException.class)
+	ResponseEntity<Object> handleReportInvalidRequest(ReportInvalidRequestException ex, WebRequest request) {
 		ProblemDetail problem = problems.create(HttpStatus.BAD_REQUEST, VALIDATION_ERROR, "Validation failed", request);
 		problems.setErrors(problem, List.of(new FieldErrorDetail(ex.getField(), ex.getMessage())));
 		return response(HttpStatus.BAD_REQUEST, problem);
