@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
 import com.luis_jsx.bistro_360.dining.domain.OpeningHours;
 import com.luis_jsx.bistro_360.dining.domain.OpeningHoursRepository;
 import com.luis_jsx.bistro_360.dining.dto.OpeningHoursCreateRequest;
@@ -20,10 +21,13 @@ import java.time.Clock;
 public class OpeningHoursService {
 
 	private final OpeningHoursRepository openingHoursRepository;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
-	public OpeningHoursService(OpeningHoursRepository openingHoursRepository, Clock clock) {
+	public OpeningHoursService(OpeningHoursRepository openingHoursRepository, AuditRecorder auditRecorder,
+			Clock clock) {
 		this.openingHoursRepository = openingHoursRepository;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -42,7 +46,10 @@ public class OpeningHoursService {
 				LocalDateTime.now(clock));
 		assertNoActiveDuplicate(hours);
 		try {
-			return OpeningHoursMapper.toResponse(openingHoursRepository.saveAndFlush(hours));
+			OpeningHours saved = openingHoursRepository.saveAndFlush(hours);
+			auditRecorder.record("OPENING_HOURS_CREATE", "OPENING_HOURS", String.valueOf(saved.getId()),
+					saved.getVersion(), null);
+			return OpeningHoursMapper.toResponse(saved);
 		} catch (org.springframework.dao.DataIntegrityViolationException ex) {
 			throw new OpeningHoursConflictException();
 		}
@@ -69,7 +76,10 @@ public class OpeningHoursService {
 		}
 		assertNoActiveDuplicate(hours);
 		try {
-			return OpeningHoursMapper.toResponse(openingHoursRepository.saveAndFlush(hours));
+			OpeningHours saved = openingHoursRepository.saveAndFlush(hours);
+			auditRecorder.record("OPENING_HOURS_UPDATE", "OPENING_HOURS", String.valueOf(saved.getId()),
+					saved.getVersion(), null);
+			return OpeningHoursMapper.toResponse(saved);
 		} catch (org.springframework.dao.DataIntegrityViolationException ex) {
 			throw new OpeningHoursConflictException();
 		}
@@ -83,7 +93,9 @@ public class OpeningHoursService {
 			return;
 		}
 		hours.deactivate(LocalDateTime.now(clock));
-		openingHoursRepository.saveAndFlush(hours);
+		OpeningHours saved = openingHoursRepository.saveAndFlush(hours);
+		auditRecorder.record("OPENING_HOURS_DELETE", "OPENING_HOURS", String.valueOf(saved.getId()),
+				saved.getVersion(), null);
 	}
 
 	private static void assertValidWindow(java.time.LocalTime opensAt, java.time.LocalTime closesAt) {

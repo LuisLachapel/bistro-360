@@ -554,6 +554,45 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM order_item", Integer.class)).isZero();
 	}
 
+	@Test
+	void migrationV6CreatesAuditLogSchema() {
+		String schema = jdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
+
+		// La bitácora puede tener datos de otros tests (singleton compartido).
+		jdbcTemplate.update("DELETE FROM audit_log");
+
+		assertThat(jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM flyway_schema_history WHERE version = '6' AND success = 1", Integer.class))
+				.isEqualTo(1);
+
+		Map<String, ColumnInfo> auditLog = columns(schema, "audit_log");
+		assertThat(auditLog).hasSize(9);
+		assertColumn(auditLog, "id", "bigint", "NO", null, "auto_increment");
+		assertColumn(auditLog, "event_at", "datetime(6)", "NO", null, "");
+		assertColumn(auditLog, "actor_id", "bigint", "YES", null, "");
+		assertColumn(auditLog, "actor_email", "varchar(160)", "NO", null, "");
+		assertColumn(auditLog, "action", "varchar(40)", "NO", null, "");
+		assertColumn(auditLog, "resource_type", "varchar(40)", "NO", null, "");
+		assertColumn(auditLog, "resource_id", "varchar(64)", "YES", null, "");
+		assertColumn(auditLog, "resource_version", "int", "YES", null, "");
+		assertColumn(auditLog, "detail", "varchar(1000)", "YES", null, "");
+		assertThat(auditLog.get("actor_email").collationName()).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertThat(tableCollation(schema, "audit_log")).isEqualTo("utf8mb4_0900_ai_ci");
+
+		assertIndexes(schema, "audit_log", Map.of(
+				"PRIMARY", new IndexInfo(true, List.of("id")),
+				"idx_audit_log_action_event", new IndexInfo(false, List.of("action", "event_at")),
+				"idx_audit_log_actor_event", new IndexInfo(false, List.of("actor_email", "event_at")),
+				"idx_audit_log_event", new IndexInfo(false, List.of("event_at"))));
+
+		// Sin FK por diseño (sobrevive al borrado físico de recursos).
+		assertForeignKeys(schema, "audit_log", Map.of());
+
+		// Sin seed: la bitácora arranca vacía.
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_log", Integer.class)).isZero();
+	}
+
 	private Map<String, ColumnInfo> columns(String schema, String table) {
 		Map<String, ColumnInfo> columns = new LinkedHashMap<>();
 		jdbcTemplate.query("""

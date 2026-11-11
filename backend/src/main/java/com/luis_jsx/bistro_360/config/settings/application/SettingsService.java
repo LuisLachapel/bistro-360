@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
 import com.luis_jsx.bistro_360.config.settings.domain.RestaurantConfig;
 import com.luis_jsx.bistro_360.config.settings.domain.RestaurantConfigRepository;
 import com.luis_jsx.bistro_360.config.settings.dto.RestaurantSettingsResponse;
@@ -25,11 +26,14 @@ public class SettingsService {
 
 	private final RestaurantConfigRepository repository;
 	private final SettingsMapper mapper;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
-	public SettingsService(RestaurantConfigRepository repository, SettingsMapper mapper, Clock clock) {
+	public SettingsService(RestaurantConfigRepository repository, SettingsMapper mapper,
+			AuditRecorder auditRecorder, Clock clock) {
 		this.repository = repository;
 		this.mapper = mapper;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -57,7 +61,9 @@ public class SettingsService {
 					request.taxRate(),
 					request.tipRate(),
 					LocalDateTime.now(clock));
-			return mapper.toResponse(repository.saveAndFlush(config));
+			RestaurantConfig saved = repository.saveAndFlush(config);
+			auditRecorder.record("SETTINGS_UPDATE", "SETTINGS", "1", saved.getVersion(), null);
+			return mapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new SettingsVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {

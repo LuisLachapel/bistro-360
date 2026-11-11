@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
 import com.luis_jsx.bistro_360.common.dto.PageResponse;
 import com.luis_jsx.bistro_360.common.error.InvalidSortException;
 import com.luis_jsx.bistro_360.menu.domain.Category;
@@ -38,13 +39,15 @@ public class DishService {
 	private final DishRepository dishRepository;
 	private final CategoryRepository categoryRepository;
 	private final DishMapper dishMapper;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
 	public DishService(DishRepository dishRepository, CategoryRepository categoryRepository, DishMapper dishMapper,
-			Clock clock) {
+			AuditRecorder auditRecorder, Clock clock) {
 		this.dishRepository = dishRepository;
 		this.categoryRepository = categoryRepository;
 		this.dishMapper = dishMapper;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -81,7 +84,9 @@ public class DishService {
 				.orElseThrow(InvalidDishCategoryException::new);
 		Dish dish = dishMapper.toEntity(request, category, LocalDateTime.now(clock));
 		try {
-			return dishMapper.toResponse(dishRepository.saveAndFlush(dish));
+			Dish saved = dishRepository.saveAndFlush(dish);
+			auditRecorder.record("DISH_CREATE", "DISH", String.valueOf(saved.getId()), saved.getVersion(), null);
+			return dishMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new DishVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {
@@ -117,7 +122,9 @@ public class DishService {
 			return dishMapper.toResponse(dish);
 		}
 		try {
-			return dishMapper.toResponse(dishRepository.saveAndFlush(dish));
+			Dish saved = dishRepository.saveAndFlush(dish);
+			auditRecorder.record("DISH_UPDATE", "DISH", String.valueOf(saved.getId()), saved.getVersion(), null);
+			return dishMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new DishVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {
@@ -140,7 +147,10 @@ public class DishService {
 		dish.changeAvailability(request.available());
 		dish.touch(LocalDateTime.now(clock));
 		try {
-			return dishMapper.toResponse(dishRepository.saveAndFlush(dish));
+			Dish saved = dishRepository.saveAndFlush(dish);
+			auditRecorder.record("DISH_AVAILABILITY", "DISH", String.valueOf(saved.getId()), saved.getVersion(),
+					"available=" + saved.isAvailable());
+			return dishMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new DishVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {
@@ -157,7 +167,8 @@ public class DishService {
 		dish.markDeleted(LocalDateTime.now(clock));
 		dish.touch(LocalDateTime.now(clock));
 		try {
-			dishRepository.saveAndFlush(dish);
+			Dish saved = dishRepository.saveAndFlush(dish);
+			auditRecorder.record("DISH_DELETE", "DISH", String.valueOf(saved.getId()), saved.getVersion(), null);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new DishVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {

@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
 import com.luis_jsx.bistro_360.auth.domain.RefreshTokenRepository;
 import com.luis_jsx.bistro_360.auth.domain.Role;
 import com.luis_jsx.bistro_360.auth.domain.RoleRepository;
@@ -43,16 +44,18 @@ public class UserService {
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final UserMapper userMapper;
+	private final AuditRecorder auditRecorder;
 	private final Clock clock;
 
 	public UserService(UserRepository userRepository, RoleRepository roleRepository,
 			RefreshTokenRepository refreshTokenRepository, PasswordEncoder passwordEncoder, UserMapper userMapper,
-			Clock clock) {
+			AuditRecorder auditRecorder, Clock clock) {
 		this.userRepository = userRepository;
 		this.roleRepository = roleRepository;
 		this.refreshTokenRepository = refreshTokenRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.userMapper = userMapper;
+		this.auditRecorder = auditRecorder;
 		this.clock = clock;
 	}
 
@@ -82,7 +85,10 @@ public class UserService {
 		User user = User.create(email, passwordEncoder.encode(request.password()), fullName, roles,
 				LocalDateTime.now(clock));
 		try {
-			return userMapper.toResponse(userRepository.saveAndFlush(user));
+			User saved = userRepository.saveAndFlush(user);
+			auditRecorder.record("USER_CREATE", "USER", String.valueOf(saved.getId()), saved.getVersion(),
+					"roles=" + String.join(",", codes(saved.getRoles())));
+			return userMapper.toResponse(saved);
 		} catch (DataIntegrityViolationException ex) {
 			throw new UserEmailTakenException();
 		}
@@ -121,12 +127,24 @@ public class UserService {
 			return userMapper.toResponse(user);
 		}
 		try {
-			return userMapper.toResponse(userRepository.saveAndFlush(user));
+			User saved = userRepository.saveAndFlush(user);
+			auditRecorder.record(updateAction(request), "USER", String.valueOf(saved.getId()), saved.getVersion(),
+					null);
+			return userMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new UserVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {
 			throw new UserConflictException();
 		}
+	}
+
+	private static String updateAction(UserUpdateRequest request) {
+		boolean onlyEnabled = request.enabled() != null && request.fullName() == null && request.password() == null;
+		if (onlyEnabled) {
+			// DELETE /admin/users/{id}: deshabilitación lógica del usuario.
+			return request.enabled() ? "USER_ENABLE" : "USER_DISABLE";
+		}
+		return "USER_UPDATE";
 	}
 
 	@Transactional(isolation = Isolation.READ_COMMITTED)
@@ -145,7 +163,10 @@ public class UserService {
 		}
 		user.replaceRoles(roles, LocalDateTime.now(clock));
 		try {
-			return userMapper.toResponse(userRepository.saveAndFlush(user));
+			User saved = userRepository.saveAndFlush(user);
+			auditRecorder.record("USER_ROLES_SET", "USER", String.valueOf(saved.getId()), saved.getVersion(),
+					"roles=" + String.join(",", codes(roles)));
+			return userMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new UserVersionConflictException();
 		} catch (DataIntegrityViolationException ex) {

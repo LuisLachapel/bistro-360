@@ -11,6 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
+import com.luis_jsx.bistro_360.audit.application.CurrentActor;
 import com.luis_jsx.bistro_360.auth.domain.User;
 import com.luis_jsx.bistro_360.auth.domain.UserRepository;
 import com.luis_jsx.bistro_360.auth.dto.ClientInfo;
@@ -27,16 +29,19 @@ public class AuthService {
 	private final RefreshTokenService refreshTokenService;
 	private final JwtTokenService jwtTokenService;
 	private final UserMapper userMapper;
+	private final AuditRecorder auditRecorder;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
 	private final String dummyPasswordHash;
 
 	public AuthService(UserRepository userRepository, RefreshTokenService refreshTokenService,
-			JwtTokenService jwtTokenService, UserMapper userMapper, PasswordEncoder passwordEncoder, Clock clock) {
+			JwtTokenService jwtTokenService, UserMapper userMapper, AuditRecorder auditRecorder,
+			PasswordEncoder passwordEncoder, Clock clock) {
 		this.userRepository = userRepository;
 		this.refreshTokenService = refreshTokenService;
 		this.jwtTokenService = jwtTokenService;
 		this.userMapper = userMapper;
+		this.auditRecorder = auditRecorder;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
 		this.dummyPasswordHash = passwordEncoder.encode("dummy-password-value");
@@ -58,6 +63,9 @@ public class AuthService {
 		UserSnapshot snapshot = UserSnapshot.from(user);
 		IssuedAccessToken access = jwtTokenService.issue(snapshot);
 		String refreshToken = refreshTokenService.issue(user, clientInfo);
+		auditRecorder.record(new CurrentActor.Actor(user.getId(), user.getEmail()), "LOGIN", "USER",
+				String.valueOf(user.getId()), null,
+				"roles=" + String.join(",", snapshot.roles()));
 		return TokenResponse.bearer(access.value(), access.expiresIn(), refreshToken,
 				userMapper.toSummary(snapshot));
 	}

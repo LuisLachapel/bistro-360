@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
+import com.luis_jsx.bistro_360.audit.application.CurrentActor;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsConflictException;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsMapper;
 import com.luis_jsx.bistro_360.config.settings.application.SettingsNotFoundException;
@@ -38,7 +40,22 @@ class SettingsServiceTest {
 	void setUp() {
 		repository = mock(RestaurantConfigRepository.class);
 		config = mock(RestaurantConfig.class);
-		service = new SettingsService(repository, new SettingsMapper(), CLOCK);
+		service = new SettingsService(repository, new SettingsMapper(), noopAuditRecorder(), CLOCK);
+	}
+
+	/** Los tests unitarios no auditan: recorder no-op. */
+	private AuditRecorder noopAuditRecorder() {
+		return new AuditRecorder(null, null, CLOCK) {
+			@Override
+			public void record(String action, String resourceType, String resourceId, Integer resourceVersion,
+					String detail) {
+			}
+
+			@Override
+			public void record(CurrentActor.Actor actor, String action, String resourceType, String resourceId,
+					Integer resourceVersion, String detail) {
+			}
+		};
 	}
 
 	@Test

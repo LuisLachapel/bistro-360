@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
+import com.luis_jsx.bistro_360.audit.application.CurrentActor;
 import com.luis_jsx.bistro_360.menu.application.DishConflictException;
 import com.luis_jsx.bistro_360.menu.application.DishMapper;
 import com.luis_jsx.bistro_360.menu.application.DishNotFoundException;
@@ -47,7 +49,22 @@ class DishServiceTest {
 		categoryRepository = mock(CategoryRepository.class);
 		category = mock(Category.class);
 		dish = mock(Dish.class);
-		service = new DishService(dishRepository, categoryRepository, new DishMapper(), CLOCK);
+		service = new DishService(dishRepository, categoryRepository, new DishMapper(), noopAuditRecorder(), CLOCK);
+	}
+
+	/** Los tests unitarios no auditan: recorder no-op. */
+	private AuditRecorder noopAuditRecorder() {
+		return new AuditRecorder(null, null, CLOCK) {
+			@Override
+			public void record(String action, String resourceType, String resourceId, Integer resourceVersion,
+					String detail) {
+			}
+
+			@Override
+			public void record(CurrentActor.Actor actor, String action, String resourceType, String resourceId,
+					Integer resourceVersion, String detail) {
+			}
+		};
 	}
 
 	@Test

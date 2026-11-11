@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.luis_jsx.bistro_360.audit.application.AuditRecorder;
 import com.luis_jsx.bistro_360.common.dto.PageResponse;
 import com.luis_jsx.bistro_360.common.error.InvalidSortException;
 import com.luis_jsx.bistro_360.menu.domain.Category;
@@ -32,10 +33,13 @@ public class CategoryService {
 
 	private final CategoryRepository categoryRepository;
 	private final CategoryMapper categoryMapper;
+	private final AuditRecorder auditRecorder;
 
-	public CategoryService(CategoryRepository categoryRepository, CategoryMapper categoryMapper) {
+	public CategoryService(CategoryRepository categoryRepository, CategoryMapper categoryMapper,
+			AuditRecorder auditRecorder) {
 		this.categoryRepository = categoryRepository;
 		this.categoryMapper = categoryMapper;
+		this.auditRecorder = auditRecorder;
 	}
 
 	@Transactional(readOnly = true)
@@ -67,7 +71,9 @@ public class CategoryService {
 		}
 		Category category = categoryMapper.toEntity(request, normalizeDescription(request.description()),
 				request.displayOrder());
-		return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
+		Category saved = categoryRepository.saveAndFlush(category);
+		auditRecorder.record("CATEGORY_CREATE", "CATEGORY", String.valueOf(saved.getId()), saved.getVersion(), null);
+		return categoryMapper.toResponse(saved);
 	}
 
 	@Transactional(isolation = Isolation.READ_COMMITTED)
@@ -118,7 +124,10 @@ public class CategoryService {
 			return categoryMapper.toResponse(category);
 		}
 		try {
-			return categoryMapper.toResponse(categoryRepository.saveAndFlush(category));
+			Category saved = categoryRepository.saveAndFlush(category);
+			auditRecorder.record("CATEGORY_UPDATE", "CATEGORY", String.valueOf(saved.getId()), saved.getVersion(),
+					null);
+			return categoryMapper.toResponse(saved);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new CategoryVersionConflictException();
 		}
@@ -132,7 +141,9 @@ public class CategoryService {
 		}
 		category.deactivate();
 		try {
-			categoryRepository.saveAndFlush(category);
+			Category saved = categoryRepository.saveAndFlush(category);
+			auditRecorder.record("CATEGORY_DEACTIVATE", "CATEGORY", String.valueOf(saved.getId()),
+					saved.getVersion(), null);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new CategoryVersionConflictException();
 		}
