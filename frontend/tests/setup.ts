@@ -3,6 +3,9 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, beforeAll, afterAll, vi } from 'vitest';
 import { server } from './msw/node';
 
+// Set timezone for consistent date/time tests
+process.env.TZ = 'America/Santo_Domingo';
+
 // Mock IntersectionObserver (no implementado en jsdom)
 global.IntersectionObserver = class IntersectionObserver {
   constructor() {}

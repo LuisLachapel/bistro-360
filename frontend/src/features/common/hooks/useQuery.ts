@@ -50,17 +50,21 @@ export function useQuery<T>(
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
 
-  const [data, setData] = useState<T | null>(() => {
+  // Initialize state from cache or placeholder
+  const getInitialData = () => {
     const entry = cache.get(cacheKey);
     if (entry && Date.now() - entry.timestamp < staleTime) {
       return entry.data as T;
     }
     return placeholderData ?? null;
-  });
+  };
 
+  const [data, setData] = useState<T | null>(getInitialData);
+
+  // Loading is true initially if no cached data and enabled
   const [loading, setLoading] = useState(() => {
     const entry = cache.get(cacheKey);
-    return !entry || Date.now() - entry.timestamp >= staleTime;
+    return enabled && (!entry || Date.now() - entry.timestamp >= staleTime);
   });
 
   const [error, setError] = useState<Error | null>(null);
@@ -87,7 +91,9 @@ export function useQuery<T>(
 
   // Initial fetch
   useEffect(() => {
-    if (enabled) execute();
+    if (enabled) {
+      execute();
+    }
   }, [execute, enabled]);
 
   // Polling
@@ -132,7 +138,7 @@ export function useQuery<T>(
 }
 
 export function invalidateQueries(keyPrefix: string[]) {
-  const prefix = getCacheKey(keyPrefix);
+  const prefix = JSON.stringify(keyPrefix);
   for (const [key, entry] of cache.entries()) {
     if (key.startsWith(prefix)) {
       entry.stale = true;
