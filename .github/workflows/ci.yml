@@ -1,0 +1,55 @@
+# Fase 7 (task 7.1): CI del monolito. build-test compila y corre la suite
+# completa con Testcontainers (Docker ya presente en los runners ubuntu);
+# cve-scan barre vulnerabilidades del repo con umbral HIGH,CRITICAL.
+# Sin secretos en el YAML: Testcontainers genera credenciales internas.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build + tests (JDK 25, Testcontainers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test
+        working-directory: backend
+        run: ./mvnw -B verify
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 7
+
+  cve-scan:
+    name: CVE scan (trivy, HIGH/CRITICAL)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy vulnerability scan (filesystem)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          # Exclusiones con justificación en .trivyignore (raíz del repo).
+          trivyignores: .trivyignore
