@@ -1,9 +1,10 @@
 # Ignorar todo el contenido de la raíz...
 /*
-# ...salvo el propio .gitignore, backend y frontend.
+# ...salvo el propio .gitignore, backend, frontend y workflows.
 !/.gitignore
 !/backend/
 !/frontend/
+!/.github/
 
 # Credenciales sensibles (no versionar)
 /backend/.env.docker
