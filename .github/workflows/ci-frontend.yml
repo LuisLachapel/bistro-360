@@ -50,8 +50,8 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install Spanish locale
-        run: sudo apt-get update && sudo apt-get install -y language-pack-es
+      - name: Install Spanish locale and timezone data
+        run: sudo apt-get update && sudo apt-get install -y language-pack-es tzdata
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -88,8 +88,8 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install Spanish locale
-        run: sudo apt-get update && sudo apt-get install -y language-pack-es
+      - name: Install Spanish locale and timezone data
+        run: sudo apt-get update && sudo apt-get install -y language-pack-es tzdata
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -132,8 +132,8 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install Spanish locale
-        run: sudo apt-get update && sudo apt-get install -y language-pack-es
+      - name: Install Spanish locale and timezone data
+        run: sudo apt-get update && sudo apt-get install -y language-pack-es tzdata
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -176,8 +176,8 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install Spanish locale
-        run: sudo apt-get update && sudo apt-get install -y language-pack-es
+      - name: Install Spanish locale and timezone data
+        run: sudo apt-get update && sudo apt-get install -y language-pack-es tzdata
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
