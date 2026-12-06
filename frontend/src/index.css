@@ -1,0 +1,68 @@
+@import "./shared/styles/tokens.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font-family-body);
+  font-size: var(--font-size-body-md);
+  line-height: var(--line-height-body-md);
+  color: var(--color-on-surface);
+  background: var(--color-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-family-display);
+  font-weight: 600;
+  color: var(--color-on-surface);
+  margin: 0;
+}
+
+h1 { font-size: var(--font-size-display); line-height: var(--line-height-display); }
+h2 { font-size: var(--font-size-headline-lg); line-height: var(--line-height-headline-lg); }
+h3 { font-size: var(--font-size-headline-md); line-height: var(--line-height-headline-md); }
+h4 { font-size: var(--font-size-headline-sm); line-height: var(--line-height-headline-sm); }
+h5 { font-size: var(--font-size-title); line-height: var(--line-height-title); }
+h6 { font-size: var(--font-size-body-lg); line-height: var(--line-height-body-lg); }
+
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button {
+  font-family: inherit;
+}
+
+input, textarea, select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Focus visible for accessibility */
+:focus-visible {
+  outline: none;
+  ring: var(--focus-ring);
+}

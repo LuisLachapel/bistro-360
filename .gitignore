@@ -4,3 +4,6 @@
 !/.gitignore
 !/backend/
 !/frontend/
+
+# Credenciales sensibles (no versionar)
+/backend/.env.docker

@@ -1,0 +1,142 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+  stale: boolean;
+}
+
+interface UseQueryOptions<T> {
+  staleTime?: number;
+  refetchInterval?: number;
+  enabled?: boolean;
+  placeholderData?: T;
+}
+
+interface UseQueryResult<T> {
+  data: T | null;
+  loading: boolean;
+  error: Error | null;
+  refetch: () => Promise<void>;
+  invalidate: () => void;
+  mutate: (newData: T) => void;
+}
+
+// Cache global compartido entre todas las instancias
+const cache = new Map<string, CacheEntry<unknown>>();
+const subscribers = new Map<string, Set<() => void>>();
+
+function notify(key: string) {
+  subscribers.get(key)?.forEach((cb) => cb());
+}
+
+function getCacheKey(key: string[]): string {
+  return JSON.stringify(key);
+}
+
+export function useQuery<T>(
+  key: string[],
+  fetcher: () => Promise<T>,
+  options: UseQueryOptions<T> = {}
+): UseQueryResult<T> {
+  const {
+    staleTime = 5 * 60 * 1000, // 5 min default
+    refetchInterval,
+    enabled = true,
+    placeholderData,
+  } = options;
+
+  const cacheKey = getCacheKey(key);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+
+  const [data, setData] = useState<T | null>(() => {
+    const entry = cache.get(cacheKey);
+    if (entry && Date.now() - entry.timestamp < staleTime) {
+      return entry.data as T;
+    }
+    return placeholderData ?? null;
+  });
+
+  const [loading, setLoading] = useState(() => {
+    const entry = cache.get(cacheKey);
+    return !entry || Date.now() - entry.timestamp >= staleTime;
+  });
+
+  const [error, setError] = useState<Error | null>(null);
+
+  const execute = useCallback(
+    async (isBackground = false) => {
+      if (!enabled) return;
+
+      if (!isBackground) setLoading(true);
+      setError(null);
+
+      try {
+        const result = await fetcherRef.current();
+        cache.set(cacheKey, { data: result, timestamp: Date.now(), stale: false });
+        setData(result);
+      } catch (err) {
+        setError(err as Error);
+      } finally {
+        if (!isBackground) setLoading(false);
+      }
+    },
+    [enabled, cacheKey]
+  );
+
+  // Initial fetch
+  useEffect(() => {
+    if (enabled) execute();
+  }, [execute, enabled]);
+
+  // Polling
+  useEffect(() => {
+    if (!refetchInterval || !enabled) return;
+
+    const id = setInterval(() => execute(true), refetchInterval);
+    return () => clearInterval(id);
+  }, [execute, refetchInterval, enabled]);
+
+  // Subscribe to invalidation
+  useEffect(() => {
+    if (!subscribers.has(cacheKey)) subscribers.set(cacheKey, new Set());
+    const set = subscribers.get(cacheKey)!;
+    const callback = () => execute(true);
+    set.add(callback);
+    return () => {
+      set.delete(callback);
+    };
+  }, [cacheKey, execute]);
+
+  const invalidate = useCallback(() => {
+    const entry = cache.get(cacheKey);
+    if (entry) {
+      entry.stale = true;
+      notify(cacheKey);
+    }
+  }, [cacheKey]);
+
+  const mutate = useCallback(
+    (newData: T) => {
+      cache.set(cacheKey, { data: newData, timestamp: Date.now(), stale: false });
+      setData(newData);
+      notify(cacheKey);
+    },
+    [cacheKey]
+  );
+
+  const refetch = useCallback(() => execute(false), [execute]);
+
+  return { data, loading, error, refetch, invalidate, mutate };
+}
+
+export function invalidateQueries(keyPrefix: string[]) {
+  const prefix = getCacheKey(keyPrefix);
+  for (const [key, entry] of cache.entries()) {
+    if (key.startsWith(prefix)) {
+      entry.stale = true;
+      notify(key);
+    }
+  }
+}

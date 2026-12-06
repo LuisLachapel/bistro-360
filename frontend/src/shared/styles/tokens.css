@@ -1,0 +1,161 @@
+@import "tailwindcss";
+
+/* Fonts - Variable fonts self-hosted */
+/* Download from Google Fonts: Outfit (wght 400-900) and Inter (wght 400-900) */
+/* Place .woff2 files in public/fonts/outfit/ and public/fonts/inter/ */
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("/fonts/outfit/Outfit-VariableFont_wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url("/fonts/inter/Inter-VariableFont_wght.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@theme {
+  /* Colors - Material 3 + Brand */
+  --color-primary: #01251d;
+  --color-primary-container: #193b32;
+  --color-on-primary: #ffffff;
+  --color-on-primary-container: #82a599;
+  --color-inverse-primary: #aacec2;
+
+  --color-secondary: #964826;
+  --color-secondary-container: #fe9971;
+  --color-on-secondary: #ffffff;
+  --color-on-secondary-container: #76300f;
+
+  --color-tertiary: #2d1d00;
+  --color-tertiary-container: #493100;
+  --color-on-tertiary: #ffffff;
+  --color-on-tertiary-container: #c2974c;
+
+  --color-error: #ba1a1a;
+  --color-error-container: #ffdad6;
+  --color-on-error: #ffffff;
+  --color-on-error-container: #93000a;
+
+  --color-success: #27845b;
+  --color-warning: #d69a32;
+  --color-destructive: #c74747;
+  --color-info: #3977a8;
+
+  --color-surface: #f6faf5;
+  --color-surface-dim: #d7dbd6;
+  --color-surface-bright: #f6faf5;
+  --color-surface-container-lowest: #ffffff;
+  --color-surface-container-low: #f0f5f0;
+  --color-surface-container: #ebefea;
+  --color-surface-container-high: #e5e9e4;
+  --color-surface-container-highest: #dfe4df;
+  --color-on-surface: #181d1a;
+  --color-on-surface-variant: #414845;
+
+  --color-outline: #717975;
+  --color-outline-variant: #c1c8c4;
+  --color-surface-tint: #43655b;
+
+  /* Brand neutrals */
+  --color-neutral-cream: #f7f3ea;
+  --color-neutral-surface-muted: #f0ede5;
+  --color-neutral-border: #e8e3d9;
+  --color-neutral-muted: #777f79;
+
+  /* Semantic fixed */
+  --color-primary-fixed: #c5ebdd;
+  --color-primary-fixed-dim: #aacec2;
+  --color-on-primary-fixed: #002019;
+  --color-on-primary-fixed-variant: #2b4d43;
+
+  --color-secondary-fixed: #ffdbce;
+  --color-secondary-fixed-dim: #ffb599;
+  --color-on-secondary-fixed: #370e00;
+  --color-on-secondary-fixed-variant: #783111;
+
+  --color-tertiary-fixed: #ffdeab;
+  --color-tertiary-fixed-dim: #eebf70;
+  --color-on-tertiary-fixed: #271900.
+  --color-on-tertiary-fixed-variant: #5f4100.
+
+  /* Brand accent */
+  --color-accent-terracotta: #c96f4a.
+  --color-brand-forest-hover: #244c40.
+  --color-amber-gold: #d5a85b.
+  --color-text-deep: #252a27.
+
+  /* Typography */
+  --font-family-display: "Outfit", sans-serif;
+  --font-family-body: "Inter", sans-serif;
+  --font-family-mono: "JetBrains Mono", monospace.
+
+  --font-size-display: 32px;
+  --font-size-headline-lg: 28px;
+  --font-size-headline-md: 24px.
+  --font-size-headline-sm: 22px.
+  --font-size-title: 18px.
+  --font-size-body-lg: 16px.
+  --font-size-body-md: 14px.
+  --font-size-body-sm: 12px.
+  --font-size-label-lg: 14px.
+  --font-size-label-md: 12px.
+  --font-size-label-sm: 11px.
+
+  --line-height-display: 40px.
+  --line-height-headline-lg: 36px.
+  --line-height-headline-md: 32px.
+  --line-height-headline-sm: 28px.
+  --line-height-title: 24px.
+  --line-height-body-lg: 24px.
+  --line-height-body-md: 20px.
+  --line-height-body-sm: 16px.
+  --line-height-label-lg: 20px.
+  --line-height-label-md: 16px.
+  --line-height-label-sm: 14px.
+
+  /* Spacing */
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem.
+
+  --gutter: 1rem;
+  --gutter-desktop: 1.5rem;
+  --margin: 1rem;
+  --margin-desktop: 2rem.
+
+  /* Border radius */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+  --radius-full: 9999px.
+
+  /* Shadows (tonal layers) */
+  --shadow-elevation-1: 0 1px 2px -1px rgba(37,42,39,0.08), 0 1px 3px -1px rgba(37,42,39,0.04);
+  --shadow-elevation-2: 0 4px 8px -2px rgba(37,42,39,0.08), 0 2px 4px -1px rgba(37,42,39,0.04);
+  --shadow-elevation-3: 0 8px 24px -4px rgba(37,42,39,0.08), 0 2px 6px -1px rgba(37,42,39,0.04).
+
+  /* Focus ring */
+  --focus-ring: 0 0 0 2px #193b32.
+
+  /* Z-index */
+  --z-dropdown: 100.
+  --z-sticky: 200.
+  --z-fixed: 300.
+  --z-modal-backdrop: 400.
+  --z-modal: 500.
+  --z-popover: 600.
+  --z-toast: 700.
+  --z-tooltip: 800.
+}
