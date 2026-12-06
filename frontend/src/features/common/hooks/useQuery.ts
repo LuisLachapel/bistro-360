@@ -23,8 +23,13 @@ interface UseQueryResult<T> {
 }
 
 // Cache global compartido entre todas las instancias
-const cache = new Map<string, CacheEntry<unknown>>();
+export const queryCache = new Map<string, CacheEntry<unknown>>();
 const subscribers = new Map<string, Set<() => void>>();
+
+export function clearQueryCache() {
+  queryCache.clear();
+  subscribers.clear();
+}
 
 function notify(key: string) {
   subscribers.get(key)?.forEach((cb) => cb());
@@ -52,7 +57,7 @@ export function useQuery<T>(
 
   // Initialize state from cache or placeholder
   const getInitialData = () => {
-    const entry = cache.get(cacheKey);
+    const entry = queryCache.get(cacheKey);
     if (entry && Date.now() - entry.timestamp < staleTime) {
       return entry.data as T;
     }
@@ -63,7 +68,7 @@ export function useQuery<T>(
 
   // Loading is true initially if no cached data and enabled
   const [loading, setLoading] = useState(() => {
-    const entry = cache.get(cacheKey);
+    const entry = queryCache.get(cacheKey);
     return enabled && (!entry || Date.now() - entry.timestamp >= staleTime);
   });
 
@@ -78,7 +83,7 @@ export function useQuery<T>(
 
       try {
         const result = await fetcherRef.current();
-        cache.set(cacheKey, { data: result, timestamp: Date.now(), stale: false });
+        queryCache.set(cacheKey, { data: result, timestamp: Date.now(), stale: false });
         setData(result);
       } catch (err) {
         setError(err as Error);
@@ -116,7 +121,7 @@ export function useQuery<T>(
   }, [cacheKey, execute]);
 
   const invalidate = useCallback(() => {
-    const entry = cache.get(cacheKey);
+    const entry = queryCache.get(cacheKey);
     if (entry) {
       entry.stale = true;
       notify(cacheKey);
@@ -125,7 +130,7 @@ export function useQuery<T>(
 
   const mutate = useCallback(
     (newData: T) => {
-      cache.set(cacheKey, { data: newData, timestamp: Date.now(), stale: false });
+      queryCache.set(cacheKey, { data: newData, timestamp: Date.now(), stale: false });
       setData(newData);
       notify(cacheKey);
     },
@@ -139,7 +144,7 @@ export function useQuery<T>(
 
 export function invalidateQueries(keyPrefix: string[]) {
   const prefix = JSON.stringify(keyPrefix);
-  for (const [key, entry] of cache.entries()) {
+  for (const [key, entry] of queryCache.entries()) {
     if (key.startsWith(prefix)) {
       entry.stale = true;
       notify(key);

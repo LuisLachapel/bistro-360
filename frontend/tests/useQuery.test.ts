@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { useQuery } from '@/features/common/hooks/useQuery';
+import { useQuery, clearQueryCache } from '@/features/common/hooks/useQuery';
 
 // Mock fetcher
 const mockFetcher = vi.fn();
@@ -9,7 +9,7 @@ describe('useQuery', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // Clear cache between tests
-    (useQuery as any).cache?.clear?.();
+    clearQueryCache();
   });
 
   it('should fetch data on mount', async () => {
