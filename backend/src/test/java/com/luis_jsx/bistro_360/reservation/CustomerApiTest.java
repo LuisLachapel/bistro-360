@@ -27,6 +27,7 @@ import com.luis_jsx.bistro_360.reservation.domain.CustomerRepository;
 import com.luis_jsx.bistro_360.reservation.domain.ReservationRepository;
 import com.luis_jsx.bistro_360.reservation.domain.ReservationSlotRepository;
 import com.luis_jsx.bistro_360.reservation.domain.ReservationTableRepository;
+import com.luis_jsx.bistro_360.dining.domain.TableOccupancyRepository;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -50,11 +51,15 @@ class CustomerApiTest extends AbstractIntegrationTest {
 	@Autowired
 	ReservationSlotRepository slotRepository;
 
+	@Autowired
+	TableOccupancyRepository tableOccupancyRepository;
+
 	@BeforeEach
 	void cleanAll() {
-		// FK RESTRICT: primero los hijos.
+		// FK RESTRICT: primero los hijos (table_occupancy -> reservation -> customer)
 		slotRepository.deleteAllInBatch();
 		reservationTableRepository.deleteAllInBatch();
+		tableOccupancyRepository.deleteAllInBatch();
 		reservationRepository.deleteAllInBatch();
 		customerRepository.deleteAllInBatch();
 	}
