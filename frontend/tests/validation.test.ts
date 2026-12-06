@@ -111,7 +111,7 @@ describe('validation schemas', () => {
     });
 
     it('validates when provided', () => {
-      expect(optionalPhoneDOSchema.parse('809-555-1234')).toBe('');
+      expect(optionalPhoneDOSchema.parse('809-555-1234')).toBe('8095551234');
       expect(() => optionalPhoneDOSchema.parse('invalid')).toThrow();
     });
   });

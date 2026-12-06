@@ -6,8 +6,8 @@ import { z } from 'zod';
 export const emailSchema = z
   .string()
   .min(1, 'Email es requerido')
-  .email('Formato de email inválido')
   .max(254, 'Email demasiado largo')
+  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Formato de email inválido')
   .toLowerCase()
   .trim();
 
@@ -40,11 +40,11 @@ export const moneyCentsSchema = z
   .max(999999999, 'Monto demasiado grande');
 
 /**
- * Dinero en pesos (string decimal, ej: "150.50")
+ * Dinero en pesos (string decimal, ej: "150.50") - requiere al menos 1 decimal
  */
 export const moneyPesosSchema = z
   .string()
-  .regex(/^\d+(\.\d{1,2})?$/, 'Formato inválido (ej: 150.50)')
+  .regex(/^\d+\.\d{1,2}$/, 'Formato inválido (ej: 150.50)')
   .transform((val) => Math.round(parseFloat(val) * 100))
   .refine((cents) => cents >= 0 && cents <= 999999999, 'Monto fuera de rango');
 
@@ -65,8 +65,18 @@ export const phoneDOSchema = z
 export const optionalPhoneDOSchema = z
   .string()
   .optional()
-  .refine((val) => !val || phoneDOSchema.safeParse(val).success, {
-    message: 'Formato: 809-XXX-XXXX, 829-XXX-XXXX o 849-XXX-XXXX',
+  .superRefine((val, ctx) => {
+    if (!val) return;
+    // Validar formato original
+    if (!phoneDOSchema.safeParse(val).success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Formato: 809-XXX-XXXX, 829-XXX-XXXX o 849-XXX-XXXX',
+      });
+      return;
+    }
+    // Transformar: quitar espacios, guiones y signos +
+    return val.replace(/[\s\-+]/g, '');
   });
 
 /**
@@ -83,6 +93,13 @@ export const businessDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato: YYYY-MM-DD')
   .refine((date) => {
+    const [year, month, day] = date.split('-').map(Number);
+    // Validar rango de mes y día
+    if (month < 1 || month > 12) return false;
+    if (day < 1 || day > 31) return false;
+    // Validar días por mes
+    const daysInMonth = new Date(year, month, 0).getDate();
+    if (day > daysInMonth) return false;
     const d = new Date(date + 'T00:00:00');
     return !isNaN(d.getTime());
   }, 'Fecha inválida');
@@ -207,6 +224,22 @@ export const createReservationSchema = z.object({
 }).refine((data) => data.email || data.phone, {
   message: 'Debe proporcionar email o teléfono',
   path: ['phone'],
+}).refine((data) => {
+  // Rechazar fechas pasadas
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const reservationDate = new Date(data.date + 'T00:00:00');
+  return reservationDate >= today;
+}, {
+  message: 'La fecha no puede ser anterior a hoy',
+  path: ['date'],
+}).refine((data) => {
+  // endTime debe ser posterior a startTime
+  if (!data.endTime) return true;
+  return data.startTime < data.endTime;
+}, {
+  message: 'Hora de fin debe ser posterior a hora de inicio',
+  path: ['endTime'],
 });
 
 export type CreateReservationData = z.infer<typeof createReservationSchema>;
@@ -241,13 +274,20 @@ export const updateCategorySchema = createCategorySchema.partial().extend({
 });
 
 /**
+ * Precio de plato (string decimal, ej: "150.50") - para API, sin transformar a centavos
+ */
+export const dishPriceSchema = z
+  .string()
+  .regex(/^\d+\.\d{2}$/, 'Formato inválido (ej: 150.00)');
+
+/**
  * Schema para crear plato (admin)
  */
 export const createDishSchema = z.object({
   categoryId: z.coerce.number().int().min(1, 'Categoría requerida'),
   name: nonEmptyStringSchema.max(100),
   description: z.string().max(500).optional(),
-  price: moneyPesosSchema,
+  price: dishPriceSchema,
   imageUrl: z.string().url('URL inválida').optional().or(z.literal('')),
   available: z.boolean().default(true),
 });
