@@ -1,0 +1,3 @@
+# Trivy ignore file
+# Add exclusions with justification below
+# Format: <vulnerability-id> <path> <reason>

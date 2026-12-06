@@ -5,6 +5,7 @@
 !/backend/
 !/frontend/
 !/.github/
+!/.trivyignore
 
 # Credenciales sensibles (no versionar)
 /backend/.env.docker
