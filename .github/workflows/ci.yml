@@ -44,6 +44,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Populate Maven cache (avoid rate-limit)
+        working-directory: backend
+        run: ./mvnw -B dependency:resolve
+
       - name: Trivy vulnerability scan (filesystem)
         uses: aquasecurity/trivy-action@master
         with:

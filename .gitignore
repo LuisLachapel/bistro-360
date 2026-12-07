@@ -9,3 +9,6 @@
 
 # Credenciales sensibles (no versionar)
 /backend/.env.docker
+
+# Coverage reports (generados por vitest)
+/frontend/coverage/
