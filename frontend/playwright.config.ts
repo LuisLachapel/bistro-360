@@ -27,10 +27,11 @@ export default defineConfig({
       use: { ...devices['iPhone 12'] },
     },
   ],
-  webServer: {
+  // En CI usamos preview server (empezado en workflow), en local dev server
+  webServer: process.env.CI ? undefined : {
     command: 'pnpm run dev',
     url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: true,
     timeout: 120000,
   },
   expect: {
