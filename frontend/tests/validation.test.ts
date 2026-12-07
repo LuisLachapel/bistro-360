@@ -77,10 +77,10 @@ describe('validation schemas', () => {
       expect(moneyPesosSchema.parse('150.00')).toBe(15000);
       expect(moneyPesosSchema.parse('150.50')).toBe(15050);
       expect(moneyPesosSchema.parse('0')).toBe(0);
+      expect(moneyPesosSchema.parse('150')).toBe(15000); // integers allowed
     });
 
     it('rejects invalid formats', () => {
-      expect(() => moneyPesosSchema.parse('150')).toThrow(); // no decimals
       expect(() => moneyPesosSchema.parse('150.1')).toThrow(); // 1 decimal
       expect(() => moneyPesosSchema.parse('150.123')).toThrow(); // 3 decimals
       expect(() => moneyPesosSchema.parse('abc')).toThrow();
@@ -170,9 +170,14 @@ describe('validation schemas', () => {
   });
 
   describe('createReservationSchema', () => {
+    // Use a date far in the future to avoid "past date" validation issues
+    const futureDate = new Date();
+    futureDate.setFullYear(futureDate.getFullYear() + 10);
+    const futureDateStr = futureDate.toISOString().split('T')[0];
+
     const validReservation = {
       partySize: 4,
-      date: '2024-12-15',
+      date: futureDateStr,
       startTime: '19:00',
       endTime: '21:00',
       fullName: 'Juan Pérez',

@@ -35,17 +35,17 @@ function notify(key: string) {
   subscribers.get(key)?.forEach((cb) => cb());
 }
 
-function getCacheKey(key: string[]): string {
-  return JSON.stringify(key);
+function getCacheKey(key: string | string[]): string {
+  return Array.isArray(key) ? JSON.stringify(key) : key;
 }
 
 export function useQuery<T>(
-  key: string[],
+  key: string | string[],
   fetcher: () => Promise<T>,
   options: UseQueryOptions<T> = {}
 ): UseQueryResult<T> {
   const {
-    staleTime = 5 * 60 * 1000, // 5 min default
+    staleTime = 5 * 60 * 1000,
     refetchInterval,
     enabled = true,
     placeholderData,
@@ -66,10 +66,11 @@ export function useQuery<T>(
 
   const [data, setData] = useState<T | null>(getInitialData);
 
-  // Loading is true initially if no cached data and enabled
+  // Loading is false initially if enabled is false, or if there's cached data
   const [loading, setLoading] = useState(() => {
+    if (!enabled) return false;
     const entry = queryCache.get(cacheKey);
-    return enabled && (!entry || Date.now() - entry.timestamp >= staleTime);
+    return !entry || Date.now() - entry.timestamp >= staleTime;
   });
 
   const [error, setError] = useState<Error | null>(null);
@@ -97,9 +98,15 @@ export function useQuery<T>(
   // Initial fetch
   useEffect(() => {
     if (enabled) {
-      execute();
+      const entry = queryCache.get(cacheKey);
+      if (entry && Date.now() - entry.timestamp < staleTime) {
+        setData(entry.data as T);
+        setLoading(false);
+      } else {
+        execute();
+      }
     }
-  }, [execute, enabled]);
+  }, [execute, enabled, cacheKey, staleTime]);
 
   // Polling
   useEffect(() => {
@@ -142,8 +149,8 @@ export function useQuery<T>(
   return { data, loading, error, refetch, invalidate, mutate };
 }
 
-export function invalidateQueries(keyPrefix: string[]) {
-  const prefix = JSON.stringify(keyPrefix);
+export function invalidateQueries(keyPrefix: string | string[]) {
+  const prefix = getCacheKey(keyPrefix);
   for (const [key, entry] of queryCache.entries()) {
     if (key.startsWith(prefix)) {
       entry.stale = true;

@@ -14,30 +14,89 @@ export function fmtRD(
 
   const value = inCents ? amount / 100 : amount;
 
-  const formatter = new Intl.NumberFormat('es-DO', {
-    style: 'currency',
-    currency: 'DOP',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    currencyDisplay: symbol ? 'symbol' : 'code',
-    notation: compact ? 'compact' : 'standard',
-    compactDisplay: 'short',
-  });
-
-  return formatter.format(value);
+  if (symbol) {
+    // Custom formatting to match expected "RD$ 150.00" format (with space)
+    const formatter = new Intl.NumberFormat('es-DO', {
+      style: 'currency',
+      currency: 'DOP',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+      currencyDisplay: 'symbol',
+      notation: compact ? 'compact' : 'standard',
+      compactDisplay: 'short',
+    });
+    // Add space between symbol and amount
+    return formatter.format(value).replace('RD$', 'RD$ ');
+  } else {
+    // No symbol - format as plain number with es-DO locale
+    const formatter = new Intl.NumberFormat('es-DO', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return formatter.format(value);
+  }
 }
 
 /**
  * Formatea una fecha como string local (es-DO)
+ * Si se pasa string YYYY-MM-DD, se interpreta como fecha local (sin timezone)
+ * Nota: En Node.js, `new Date('YYYY-MM-DD')` se parsea como UTC, no como local.
+ * Esta función detecta fechas a medianoche UTC y las ajusta para el timezone objetivo.
  */
 export function fmtDate(date: Date | string, options: Intl.DateTimeFormatOptions = {}): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('es-DO', {
+  let d: Date;
+  const targetTimeZone = options.timeZone;
+  
+  if (typeof date === 'string') {
+    // Parse YYYY-MM-DD as local date (not UTC)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const [year, month, day] = date.split('-').map(Number);
+      d = new Date(year, month - 1, day);
+    } else {
+      d = new Date(date);
+    }
+  } else {
+    d = date;
+    // Detect if Date is at midnight UTC (likely created from date-only string in Node.js)
+    // In Node.js, `new Date('2024-12-15')` creates 2024-12-15T00:00:00.000Z
+    // We want to treat this as the same date in the target timezone
+    const isMidnightUTC = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+    if (isMidnightUTC) {
+      // Get UTC date parts (the intended date)
+      const utcParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(d);
+      const year = Number(utcParts.find(p => p.type === 'year')?.value ?? '1970');
+      const month = Number(utcParts.find(p => p.type === 'month')?.value ?? '1') - 1;
+      const day = Number(utcParts.find(p => p.type === 'day')?.value ?? '1');
+      
+      if (targetTimeZone) {
+        // For specific timezone, create Date at midnight in that timezone
+        // Midnight in target timezone = noon UTC for that date (avoids boundary issues)
+        d = new Date(Date.UTC(year, month, day, 12, 0, 0));
+      } else {
+        // For local formatting, adjust by system timezone offset (ADD offset to get local midnight)
+        const offsetMs = d.getTimezoneOffset() * 60 * 1000;
+        d = new Date(d.getTime() + offsetMs);
+      }
+    }
+  }
+  
+  // If timeZone option is provided, use it; otherwise use local timezone
+  const formatOptions: Intl.DateTimeFormatOptions = {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
     ...options,
-  });
+  };
+  // Remove timeZone if not provided to use local timezone
+  if (!options.timeZone) {
+    delete (formatOptions as any).timeZone;
+  }
+  return d.toLocaleDateString('es-DO', formatOptions);
 }
 
 /**
@@ -55,10 +114,21 @@ export function fmtTime(date: Date | string, options: Intl.DateTimeFormatOptions
 
 /**
  * Formatea fecha y hora combinadas
+ * Si se pasa string YYYY-MM-DD, se interpreta en timezone local
  */
 export function fmtDateTime(date: Date | string, options: Intl.DateTimeFormatOptions = {}): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('es-DO', {
+  let d: Date;
+  if (typeof date === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const [year, month, day] = date.split('-').map(Number);
+      d = new Date(year, month - 1, day);
+    } else {
+      d = new Date(date);
+    }
+  } else {
+    d = date;
+  }
+  const formatted = d.toLocaleString('es-DO', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -67,6 +137,8 @@ export function fmtDateTime(date: Date | string, options: Intl.DateTimeFormatOpt
     hour12: false,
     ...options,
   });
+  // Replace comma with space for expected format
+  return formatted.replace(', ', ' ');
 }
 
 /**
@@ -141,22 +213,22 @@ export function fmtDuration(minutes: number): string {
 }
 
 /**
- * Formatea número con separadores de miles
+ * Formatea número con separadores de miles (formato es-DO: punto para miles, coma para decimales)
  */
 export function fmtNumber(num: number, decimals = 0): string {
-  return new Intl.NumberFormat('es-DO', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(num);
+  // es-DO usa punto como separador de miles y coma como decimal
+  const parts = num.toFixed(decimals).split('.');
+  const integerPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  if (decimals > 0 && parts[1]) {
+    return `${integerPart},${parts[1]}`;
+  }
+  return integerPart;
 }
 
 /**
- * Formatea porcentaje
+ * Formatea porcentaje (formato es-DO: coma para decimales)
  */
 export function fmtPercent(value: number, decimals = 1): string {
-  return new Intl.NumberFormat('es-DO', {
-    style: 'percent',
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  }).format(value / 100);
+  const formatted = fmtNumber(value, decimals);
+  return `${formatted}%`;
 }

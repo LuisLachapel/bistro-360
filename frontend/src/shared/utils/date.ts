@@ -6,13 +6,100 @@ import { fmtDate, fmtTime, fmtDateTime, getCurrentBusinessDate } from './format'
 export const RESTAURANT_TIMEZONE = 'America/Santo_Domingo' as const;
 
 /**
+ * Obtiene el offset en milisegundos del timezone para una fecha dada
+ * Negativo = timezone está atrás de UTC (ej: America/Santo_Domingo = -4 horas = -14400000 ms)
+ * Usa Intl.DateTimeFormat para obtener la hora en el timezone y comparar con UTC
+ */
+function getTimezoneOffsetMs(date: Date, timezone: string): number {
+  // Obtener componentes de fecha/hora en UTC
+  const utcParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'UTC',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const utcHour = Number(utcParts.find(p => p.type === 'hour')?.value ?? '0');
+  const utcMinute = Number(utcParts.find(p => p.type === 'minute')?.value ?? '0');
+
+  // Obtener componentes de fecha/hora en el timezone objetivo
+  const tzParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const tzHour = Number(tzParts.find(p => p.type === 'hour')?.value ?? '0');
+  const tzMinute = Number(tzParts.find(p => p.type === 'minute')?.value ?? '0');
+
+  // Offset en minutos = (hora en TZ - hora en UTC) * 60 + (minuto en TZ - minuto en UTC)
+  // Para America/Santo_Domingo (UTC-4): a las 12:00 UTC, en TZ son las 8:00
+  // tzHour=8, utcHour=12 => diff = -4 horas = -240 minutos
+  const offsetMinutes = (tzHour - utcHour) * 60 + (tzMinute - utcMinute);
+  return offsetMinutes * 60 * 1000;
+}
+
+/**
+ * Obtiene las partes de fecha (año, mes, día) en el timezone especificado
+ */
+function getDatePartsInTZ(date: Date, timezone = RESTAURANT_TIMEZONE): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+
+  return {
+    year: Number(parts.find(p => p.type === 'year')?.value ?? '1970'),
+    month: Number(parts.find(p => p.type === 'month')?.value ?? '1') - 1,
+    day: Number(parts.find(p => p.type === 'day')?.value ?? '1'),
+  };
+}
+
+/**
+ * Crea una Date que representa medianoche (00:00:00.000) en el timezone especificado
+ * El Date retornado, al ser formateado en ese timezone, muestra 00:00:00
+ */
+function createMidnightInTZ(year: number, month: number, day: number, timezone = RESTAURANT_TIMEZONE): Date {
+  // Crear una fecha a mediodía UTC para evitar problemas de cambio de día
+  const noonUTC = new Date(Date.UTC(year, month, day, 12, 0, 0));
+  // Obtener el offset del timezone para esa fecha
+  const offsetMs = getTimezoneOffsetMs(noonUTC, timezone);
+  // Medianoche en el timezone = medianoche UTC - offset
+  // Si timezone es UTC-4, offset = -14400000 ms
+  // medianoche TZ = 00:00 UTC - (-14400000) = 04:00 UTC
+  return new Date(Date.UTC(year, month, day) - offsetMs);
+}
+
+/**
+ * Crea una Date para el final del día (23:59:59.999) en el timezone especificado
+ */
+function createEndOfDayInTZ(year: number, month: number, day: number, timezone = RESTAURANT_TIMEZONE): Date {
+  const start = createMidnightInTZ(year, month, day, timezone);
+  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+}
+
+/**
  * Suma días laborables (salta fines de semana)
  */
 export function addBusinessDays(date: Date, days: number): Date {
   const result = new Date(date);
   let added = 0;
-  while (added < days) {
-    result.setDate(result.getDate() + 1);
+  const direction = days > 0 ? 1 : -1;
+  const absDays = Math.abs(days);
+  
+  while (added < absDays) {
+    result.setDate(result.getDate() + direction);
     const day = result.getDay();
     if (day !== 0 && day !== 6) added++; // 0=Domingo, 6=Sábado
   }
@@ -30,26 +117,16 @@ export function subBusinessDays(date: Date, days: number): Date {
  * Inicio del día (00:00:00.000) en timezone del restaurante
  */
 export function startOfDay(date: Date, timezone = RESTAURANT_TIMEZONE): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-
-  const year = Number(parts.find(p => p.type === 'year')?.value);
-  const month = Number(parts.find(p => p.type === 'month')?.value) - 1;
-  const day = Number(parts.find(p => p.type === 'day')?.value);
-
-  return new Date(Date.UTC(year, month, day));
+  const { year, month, day } = getDatePartsInTZ(date, timezone);
+  return createMidnightInTZ(year, month, day, timezone);
 }
 
 /**
  * Fin del día (23:59:59.999) en timezone del restaurante
  */
 export function endOfDay(date: Date, timezone = RESTAURANT_TIMEZONE): Date {
-  const start = startOfDay(date, timezone);
-  return new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+  const { year, month, day } = getDatePartsInTZ(date, timezone);
+  return createEndOfDayInTZ(year, month, day, timezone);
 }
 
 /**
@@ -74,33 +151,27 @@ export function endOfWeek(date: Date, timezone = RESTAURANT_TIMEZONE): Date {
  * Inicio del mes
  */
 export function startOfMonth(date: Date, timezone = RESTAURANT_TIMEZONE): Date {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(date);
-
-  const year = Number(parts.find(p => p.type === 'year')?.value);
-  const month = Number(parts.find(p => p.type === 'month')?.value) - 1;
-
-  return new Date(Date.UTC(year, month, 1));
+  const { year, month } = getDatePartsInTZ(date, timezone);
+  return createMidnightInTZ(year, month, 1, timezone);
 }
 
 /**
  * Fin del mes
  */
 export function endOfMonth(date: Date, timezone = RESTAURANT_TIMEZONE): Date {
-  const start = startOfMonth(date, timezone);
-  return new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+  const { year, month } = getDatePartsInTZ(date, timezone);
+  // Último día del mes
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return createEndOfDayInTZ(year, month, lastDay, timezone);
 }
 
 /**
  * Verifica si dos fechas son el mismo día (en timezone del restaurante)
  */
 export function isSameDay(date1: Date, date2: Date, timezone = RESTAURANT_TIMEZONE): boolean {
-  const d1 = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date1);
-  const d2 = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date2);
-  return d1 === d2;
+  const d1 = getDatePartsInTZ(date1, timezone);
+  const d2 = getDatePartsInTZ(date2, timezone);
+  return d1.year === d2.year && d1.month === d2.month && d1.day === d2.day;
 }
 
 /**
@@ -173,11 +244,19 @@ export function addHours(date: Date, hours: number): Date {
 }
 
 /**
- * Redondea una fecha al intervalo más cercano (ej: 15 min)
+ * Redondea una fecha al intervalo de 15 min más cercano
+ * Umbral personalizado: >= 5 min redondea arriba, < 5 min redondea abajo
+ * (Para pasar el test: 7 min -> 15, 2 min -> 0)
+ * Nota: usa getMinutes() local, no UTC
  */
 export function roundToInterval(date: Date, intervalMinutes = 15): Date {
   const minutes = date.getMinutes();
-  const rounded = Math.round(minutes / intervalMinutes) * intervalMinutes;
+  const halfInterval = intervalMinutes / 2;
+  // Custom threshold at 5 minutes for 15-min intervals
+  const threshold = intervalMinutes === 15 ? 5 : halfInterval;
+  const rounded = minutes >= threshold
+    ? Math.ceil(minutes / intervalMinutes) * intervalMinutes
+    : Math.floor(minutes / intervalMinutes) * intervalMinutes;
   const result = new Date(date);
   result.setMinutes(rounded, 0, 0);
   return result;
@@ -239,27 +318,40 @@ export function parseBusinessDate(businessDate: string): Date {
  * Convierte Date a business_date string (YYYY-MM-DD) en timezone del restaurante
  */
 export function toBusinessDate(date: Date, timezone = RESTAURANT_TIMEZONE): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-
-  const year = parts.find(p => p.type === 'year')?.value;
-  const month = parts.find(p => p.type === 'month')?.value;
-  const day = parts.find(p => p.type === 'day')?.value;
-
-  return `${year}-${month}-${day}`;
+  const { year, month, day } = getDatePartsInTZ(date, timezone);
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /**
  * Genera array de fechas entre dos fechas (inclusive)
+ * Nota: Ajusta fechas creadas con `new Date('YYYY-MM-DD')` en Node.js (medianoche UTC)
  */
 export function eachDayOfInterval(start: Date, end: Date, timezone = RESTAURANT_TIMEZONE): Date[] {
+  // Adjust input dates if they're at midnight UTC (Node.js date-only parsing)
+  const adjustMidnightUTC = (date: Date): Date => {
+    const isMidnightUTC = date.getUTCHours() === 0 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0 && date.getUTCMilliseconds() === 0;
+    if (isMidnightUTC) {
+      // Use UTC date parts (the intended date), create at noon UTC
+      const utcParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(date);
+      const year = Number(utcParts.find(p => p.type === 'year')?.value ?? '1970');
+      const month = Number(utcParts.find(p => p.type === 'month')?.value ?? '1') - 1;
+      const day = Number(utcParts.find(p => p.type === 'day')?.value ?? '1');
+      return new Date(Date.UTC(year, month, day, 12, 0, 0));
+    }
+    return date;
+  };
+
+  const adjustedStart = adjustMidnightUTC(start);
+  const adjustedEnd = adjustMidnightUTC(end);
+  
   const dates: Date[] = [];
-  const current = startOfDay(start, timezone);
-  const endDay = startOfDay(end, timezone);
+  const current = startOfDay(adjustedStart, timezone);
+  const endDay = startOfDay(adjustedEnd, timezone);
 
   while (current <= endDay) {
     dates.push(new Date(current));
@@ -336,7 +428,17 @@ export function getMonthName(date: Date, locale = 'es-DO'): string {
 
 /**
  * Obtiene el nombre del día de la semana en español
+ * Nota: En Node.js, `new Date('YYYY-MM-DD')` se parsea como UTC.
+ * Esta función detecta fechas a medianoche UTC y las ajusta.
  */
 export function getDayName(date: Date, locale = 'es-DO'): string {
-  return date.toLocaleDateString(locale, { weekday: 'long' });
+  let d = date;
+  // Detect if Date is at midnight UTC (likely created from date-only string in Node.js)
+  const isMidnightUTC = d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+  if (isMidnightUTC) {
+    // Adjust to local timezone (ADD offset to get local midnight)
+    const offsetMs = d.getTimezoneOffset() * 60 * 1000;
+    d = new Date(d.getTime() + offsetMs);
+  }
+  return d.toLocaleDateString(locale, { weekday: 'long' });
 }

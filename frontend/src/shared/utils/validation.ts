@@ -7,9 +7,9 @@ export const emailSchema = z
   .string()
   .min(1, 'Email es requerido')
   .max(254, 'Email demasiado largo')
-  .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Formato de email inválido')
+  .trim()
   .toLowerCase()
-  .trim();
+  .email('Formato de email inválido');
 
 /**
  * Contraseña segura (mínimo 8 chars, al menos 1 mayúscula, 1 minúscula, 1 número)
@@ -40,11 +40,11 @@ export const moneyCentsSchema = z
   .max(999999999, 'Monto demasiado grande');
 
 /**
- * Dinero en pesos (string decimal, ej: "150.50") - requiere al menos 1 decimal
+ * Dinero en pesos (string decimal, ej: "150.50" o "150") - admite enteros o exactamente 2 decimales
  */
 export const moneyPesosSchema = z
   .string()
-  .regex(/^\d+\.\d{1,2}$/, 'Formato inválido (ej: 150.50)')
+  .regex(/^\d+(\.\d{2})?$/, 'Formato inválido (ej: 150.50 o 150)')
   .transform((val) => Math.round(parseFloat(val) * 100))
   .refine((cents) => cents >= 0 && cents <= 999999999, 'Monto fuera de rango');
 
@@ -65,18 +65,12 @@ export const phoneDOSchema = z
 export const optionalPhoneDOSchema = z
   .string()
   .optional()
-  .superRefine((val, ctx) => {
-    if (!val) return;
-    // Validar formato original
-    if (!phoneDOSchema.safeParse(val).success) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Formato: 809-XXX-XXXX, 829-XXX-XXXX o 849-XXX-XXXX',
-      });
-      return;
-    }
-    // Transformar: quitar espacios, guiones y signos +
+  .transform((val) => {
+    if (!val) return val;
     return val.replace(/[\s\-+]/g, '');
+  })
+  .refine((val) => !val || phoneDOSchema.safeParse(val).success, {
+    message: 'Formato: 809-XXX-XXXX, 829-XXX-XXXX o 849-XXX-XXXX',
   });
 
 /**
@@ -97,11 +91,12 @@ export const businessDateSchema = z
     // Validar rango de mes y día
     if (month < 1 || month > 12) return false;
     if (day < 1 || day > 31) return false;
-    // Validar días por mes
+    // Validar días por mes (manejar años bisiestos)
     const daysInMonth = new Date(year, month, 0).getDate();
     if (day > daysInMonth) return false;
+    // Verificar que la fecha no se auto-corrija (ej: 2024-13-01 -> 2025-01-01)
     const d = new Date(date + 'T00:00:00');
-    return !isNaN(d.getTime());
+    return d.getFullYear() === year && d.getMonth() + 1 === month && d.getDate() === day;
   }, 'Fecha inválida');
 
 /**
