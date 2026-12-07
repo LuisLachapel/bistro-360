@@ -104,6 +104,10 @@ afterEach(() => {
   server.resetHandlers();
   localStorageMock.clear();
   sessionStorageMock.clear();
+  // Limpiar cookies (persisten entre tests en jsdom)
+  document.cookie.split(';').forEach((c) => {
+    document.cookie = c.replace(/^ +/, '').replace(/=.*/, `=;expires=${new Date().toUTCString()};path=/`);
+  });
   vi.clearAllMocks();
 });
 afterAll(() => server.close());

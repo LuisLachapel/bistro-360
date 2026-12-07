@@ -1,37 +1,36 @@
-import { createContext, useContext, useReducer, type ReactNode } from 'react';
-import { authApi } from './api';
+import { createContext, useContext, useReducer, type ReactNode, useEffect } from 'react';
+import { authApi, type UserResponse, type Role } from './api';
+import { api } from '@/features/common/api/client';
 
-interface UserResponse {
+interface User {
   id: number;
   email: string;
   fullName: string;
-  roles: string[];
+  roles: Role[];
 }
 
 interface AuthState {
-  accessToken: string | null;
-  refreshToken: string | null;
-  user: UserResponse | null;
-  roles: string[];
+  user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isHydrating: boolean;
 }
 
 type AuthAction =
   | { type: 'LOGIN_START' }
-  | { type: 'LOGIN_SUCCESS'; payload: { accessToken: string; refreshToken: string; user: UserResponse } }
+  | { type: 'LOGIN_SUCCESS'; payload: User }
   | { type: 'LOGIN_ERROR'; payload: string }
   | { type: 'LOGOUT' }
-  | { type: 'REFRESH_TOKEN'; payload: string }
-  | { type: 'SET_LOADING'; payload: boolean };
+  | { type: 'SET_LOADING'; payload: boolean }
+  | { type: 'HYDRATE_START' }
+  | { type: 'HYDRATE_SUCCESS'; payload: User }
+  | { type: 'HYDRATE_ERROR' };
 
 const initialState: AuthState = {
-  accessToken: null,
-  refreshToken: null,
   user: null,
-  roles: [],
   isAuthenticated: false,
-  isLoading: true,
+  isLoading: false,
+  isHydrating: true,
 };
 
 function authReducer(state: AuthState, action: AuthAction): AuthState {
@@ -43,47 +42,30 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         isLoading: false,
         isAuthenticated: true,
-        accessToken: action.payload.accessToken,
-        refreshToken: action.payload.refreshToken,
-        user: action.payload.user,
-        roles: action.payload.user.roles,
+        user: action.payload,
+        isHydrating: false,
       };
     case 'LOGIN_ERROR':
-      return { ...state, isLoading: false, isAuthenticated: false };
+      return { ...state, isLoading: false, isAuthenticated: false, isHydrating: false };
     case 'LOGOUT':
-      return initialState;
-    case 'REFRESH_TOKEN':
-      return { ...state, accessToken: action.payload };
+      return { ...initialState, isHydrating: false };
     case 'SET_LOADING':
       return { ...state, isLoading: action.payload };
+    case 'HYDRATE_START':
+      return { ...state, isLoading: true, isHydrating: true };
+    case 'HYDRATE_SUCCESS':
+      return {
+        ...state,
+        isLoading: false,
+        isAuthenticated: true,
+        user: action.payload,
+        isHydrating: false,
+      };
+    case 'HYDRATE_ERROR':
+      return { ...state, isLoading: false, isAuthenticated: false, isHydrating: false };
     default:
       return state;
   }
-}
-
-function initAuth(): AuthState {
-  if (typeof window === 'undefined') return initialState;
-
-  const storedAccess = localStorage.getItem('accessToken');
-  const storedRefresh = localStorage.getItem('refreshToken');
-  const storedUser = localStorage.getItem('user');
-
-  if (storedAccess && storedRefresh && storedUser) {
-    try {
-      return {
-        ...initialState,
-        isLoading: false,
-        isAuthenticated: true,
-        accessToken: storedAccess,
-        refreshToken: storedRefresh,
-        user: JSON.parse(storedUser),
-        roles: JSON.parse(storedUser).roles,
-      };
-    } catch {
-      return initialState;
-    }
-  }
-  return initialState;
 }
 
 interface AuthContextValue {
@@ -91,32 +73,30 @@ interface AuthContextValue {
   dispatch: React.Dispatch<AuthAction>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
-  refreshAccessToken: () => Promise<void>;
+  hydrate: () => Promise<void>;
+  hasRole: (roles: Role[]) => boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(authReducer, undefined, initAuth);
-
-  const persistAuth = (accessToken: string, refreshToken: string, user: UserResponse) => {
-    localStorage.setItem('accessToken', accessToken);
-    localStorage.setItem('refreshToken', refreshToken);
-    localStorage.setItem('user', JSON.stringify(user));
-  };
-
-  const clearAuth = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
-  };
+  const [state, dispatch] = useReducer(authReducer, initialState);
 
   const login = async (email: string, password: string) => {
     dispatch({ type: 'LOGIN_START' });
     try {
       const data = await authApi.login({ email, password });
-      dispatch({ type: 'LOGIN_SUCCESS', payload: data });
-      persistAuth(data.accessToken, data.refreshToken, data.user);
+      // accessToken en memoria; refreshToken viene en cookie httpOnly (automático)
+      api.setAccessToken(data.accessToken);
+      dispatch({
+        type: 'LOGIN_SUCCESS',
+        payload: {
+          id: data.user.id,
+          email: data.user.email,
+          fullName: data.user.fullName,
+          roles: data.user.roles as Role[],
+        },
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Error al iniciar sesión';
       dispatch({ type: 'LOGIN_ERROR', payload: message });
@@ -126,29 +106,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     try {
-      await authApi.logout(state.refreshToken!);
+      await authApi.logout(); // No necesita token - usa cookie httpOnly
     } catch {
-      // Ignorar errores de logout
+      // Ignorar errores de logout - siempre limpiar estado local
     } finally {
+      api.clearTokens();
       dispatch({ type: 'LOGOUT' });
-      clearAuth();
     }
   };
 
-  const refreshAccessToken = async () => {
+  const hydrate = async () => {
+    dispatch({ type: 'HYDRATE_START' });
     try {
-      const data = await authApi.refresh(state.refreshToken!);
-      dispatch({ type: 'REFRESH_TOKEN', payload: data.accessToken });
-      localStorage.setItem('accessToken', data.accessToken);
+      // Llamar a /auth/me con access token en memoria (client.ts lo añade automáticamente)
+      const userData = await authApi.me();
+      dispatch({
+        type: 'HYDRATE_SUCCESS',
+        payload: {
+          id: userData.id,
+          email: userData.email,
+          fullName: userData.fullName,
+          roles: userData.roles as Role[],
+        },
+      });
     } catch {
-      dispatch({ type: 'LOGOUT' });
-      clearAuth();
-      throw new Error('Session expired');
+      // Si falla hydrate (token expirado, sin cookies, etc.)
+      dispatch({ type: 'HYDRATE_ERROR' });
     }
+  };
+
+  // Hydrate al montar el provider
+  useEffect(() => {
+    hydrate();
+  }, []);
+
+  const hasRole = (requiredRoles: Role[]): boolean => {
+    if (!state.user) return false;
+    return state.user.roles.some((r) => requiredRoles.includes(r));
   };
 
   return (
-    <AuthContext.Provider value={{ state, dispatch, login, logout, refreshAccessToken }}>
+    <AuthContext.Provider
+      value={{
+        state,
+        dispatch,
+        login,
+        logout,
+        hydrate,
+        hasRole,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

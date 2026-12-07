@@ -145,6 +145,11 @@ export const handlers = [
     if (!user || body.password !== 'password123') {
       return problemDetails(401, 'INVALID_CREDENTIALS', 'Email o contraseña incorrectos');
     }
+    // Simular cookie de refresh (en navegador/MSW no puede ser httpOnly real;
+    // en el backend real es httpOnly). Permite hidratar sesión tras recargas en E2E.
+    if (typeof document !== 'undefined') {
+      document.cookie = `refreshToken=mock-refresh-token-${user.id}; path=/`;
+    }
     return HttpResponse.json({
       accessToken: 'mock-access-token-' + user.id,
       refreshToken: 'mock-refresh-token-' + user.id,
@@ -155,11 +160,23 @@ export const handlers = [
   }),
 
   http.post('/auth/refresh', async ({ request }) => {
-    const body = await request.json() as { refreshToken: string };
-    if (!body.refreshToken?.startsWith('mock-refresh-token-')) {
+    // Flujo real: refreshToken viaja en cookie httpOnly (sin body).
+    // En tests simulamos la cookie con header Cookie o body (compatibilidad).
+    let refreshToken: string | undefined;
+    try {
+      const body = await request.json() as { refreshToken?: string };
+      refreshToken = body.refreshToken;
+    } catch {
+      // Body vacío - flujo cookie-based
+    }
+    if (!refreshToken) {
+      const cookie = request.headers.get('Cookie') ?? '';
+      refreshToken = cookie.match(/refreshToken=([^;]+)/)?.[1];
+    }
+    if (!refreshToken?.startsWith('mock-refresh-token-')) {
       return problemDetails(401, 'REFRESH_TOKEN_INVALID', 'Token de refresh inválido');
     }
-    const userId = parseInt(body.refreshToken.replace('mock-refresh-token-', ''));
+    const userId = parseInt(refreshToken.replace('mock-refresh-token-', ''));
     const user = mockUsers.find(u => u.id === userId);
     if (!user) return problemDetails(401, 'REFRESH_TOKEN_INVALID', 'Token de refresh inválido');
     return HttpResponse.json({
@@ -168,8 +185,18 @@ export const handlers = [
     });
   }),
 
-  http.post('/auth/logout', () => HttpResponse.json({ success: true })),
-  http.post('/auth/logout-all', () => HttpResponse.json({ success: true })),
+  http.post('/auth/logout', () => {
+    if (typeof document !== 'undefined') {
+      document.cookie = 'refreshToken=; path=/; max-age=0';
+    }
+    return HttpResponse.json({ success: true });
+  }),
+  http.post('/auth/logout-all', () => {
+    if (typeof document !== 'undefined') {
+      document.cookie = 'refreshToken=; path=/; max-age=0';
+    }
+    return HttpResponse.json({ success: true });
+  }),
 
   http.get('/auth/me', ({ request }) => {
     const auth = request.headers.get('Authorization');

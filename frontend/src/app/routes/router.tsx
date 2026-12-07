@@ -1,10 +1,12 @@
-import { createBrowserRouter, redirect, Navigate } from 'react-router-dom';
-import { lazy } from 'react';
-import Root from './root';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
 import { useAuth } from '@/features/auth/context';
+import Root from './root';
 
 // Lazy loading para code splitting
 const Login = lazy(() => import('./auth/login').then((m) => ({ default: m.Login })));
+const Forbidden = lazy(() => import('./forbidden').then((m) => ({ default: m.Forbidden })));
+
 const ClientLayout = lazy(() => import('./client/layout').then((m) => ({ default: m.ClientLayout })));
 const ClientHome = lazy(() => import('./client/home').then((m) => ({ default: m.ClientHome })));
 const ClientMenu = lazy(() => import('./client/menu').then((m) => ({ default: m.ClientMenu })));
@@ -34,20 +36,56 @@ const AdminOrders = lazy(() => import('./admin/orders').then((m) => ({ default: 
 const AdminClients = lazy(() => import('./admin/clients').then((m) => ({ default: m.AdminClients })));
 const AdminSettings = lazy(() => import('./admin/settings').then((m) => ({ default: m.AdminSettings })));
 
-// Guards
-function requireAuth() {
+/**
+ * Componente wrapper que protege rutas por autenticación y roles
+ */
+function RequireAuth({ children, requiredRoles }: { children: React.ReactNode; requiredRoles?: string[] }) {
   const { state } = useAuth();
-  if (!state.isAuthenticated) {
-    throw redirect(`/auth/login?redirect=${encodeURIComponent(window.location.pathname)}`);
+
+  // Si aún se está hidratando, mostrar loading
+  if (state.isHydrating) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
   }
+
+  // Si no autenticado, redirigir a login
+  if (!state.isAuthenticated) {
+    return <Navigate to={`/auth/login?redirect=${encodeURIComponent(window.location.pathname)}`} replace />;
+  }
+
+  // Si hay roles requeridos y el usuario no los tiene
+  if (requiredRoles && requiredRoles.length > 0) {
+    const hasRequiredRole = state.user?.roles.some((r: string) => requiredRoles.includes(r));
+    if (!hasRequiredRole) {
+      return <Navigate to="/forbidden" replace />;
+    }
+  }
+
+  return <>{children}</>;
 }
 
-function requireRoles(...allowed: string[]) {
-  requireAuth();
-  const { state } = useAuth();
-  if (!state.roles.some((r) => allowed.includes(r))) {
-    throw redirect('/403');
-  }
+function LoadingFallback() {
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+    </div>
+  );
+}
+
+// Wrapper para lazy components con Suspense
+function WithSuspense({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<LoadingFallback />}>{children}</Suspense>;
+}
+
+function createProtectedRoute(element: React.ReactNode, requiredRoles?: string[]) {
+  return (
+    <RequireAuth requiredRoles={requiredRoles}>
+      <WithSuspense>{element}</WithSuspense>
+    </RequireAuth>
+  );
 }
 
 export const router = createBrowserRouter([
@@ -57,67 +95,69 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/auth/login" replace /> },
 
-      // Auth
+      // Auth - público
       { path: 'auth/login', element: <Login /> },
+      { path: 'forbidden', element: <Forbidden /> },
 
-      // Client (Guest)
+      // Client (Guest) - público
       {
         path: 'client',
-        element: <ClientLayout />,
+        element: (
+          <Suspense fallback={<LoadingFallback />}>
+            <ClientLayout />
+          </Suspense>
+        ),
         children: [
           { index: true, element: <Navigate to="home" replace /> },
-          { path: 'home', element: <ClientHome /> },
-          { path: 'menu', element: <ClientMenu /> },
-          { path: 'reservations', element: <ClientReservations /> },
-          { path: 'voucher', element: <ClientVoucher /> },
-          { path: 'lookup', element: <ClientLookup /> },
+          { path: 'home', element: <WithSuspense><ClientHome /></WithSuspense> },
+          { path: 'menu', element: <WithSuspense><ClientMenu /></WithSuspense> },
+          { path: 'reservations', element: <WithSuspense><ClientReservations /></WithSuspense> },
+          { path: 'voucher', element: <WithSuspense><ClientVoucher /></WithSuspense> },
+          { path: 'lookup', element: <WithSuspense><ClientLookup /></WithSuspense> },
         ],
       },
 
       // Staff (WAITER, HOST, ADMIN, MANAGER)
       {
         path: 'staff',
-        element: <StaffLayout />,
-        loader: () => requireRoles('WAITER', 'HOST', 'ADMIN', 'MANAGER'),
+        element: <Suspense fallback={<LoadingFallback />}><StaffLayout /></Suspense>,
         children: [
-          { path: 'shift-reservations', element: <ShiftReservations /> },
-          { path: 'table-detail/:id', element: <TableDetail /> },
-          { path: 'live-orders', element: <LiveOrders /> },
-          { path: 'checkout', element: <Checkout /> },
-          { path: 'ticket', element: <Ticket /> },
-          { path: 'cash-register', element: <CashRegister /> },
-          { path: 'tables', element: <Tables /> },
-          { path: 'menu', element: <StaffMenu /> },
+          { path: 'shift-reservations', element: createProtectedRoute(<ShiftReservations />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'table-detail/:id', element: createProtectedRoute(<TableDetail />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'live-orders', element: createProtectedRoute(<LiveOrders />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'checkout', element: createProtectedRoute(<Checkout />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'ticket', element: createProtectedRoute(<Ticket />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'cash-register', element: createProtectedRoute(<CashRegister />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'tables', element: createProtectedRoute(<Tables />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
+          { path: 'menu', element: createProtectedRoute(<StaffMenu />, ['WAITER', 'HOST', 'ADMIN', 'MANAGER']) },
         ],
       },
 
       // Admin/Manager (ADMIN, MANAGER)
       {
         path: 'admin',
-        element: <AdminLayout />,
-        loader: () => requireRoles('ADMIN', 'MANAGER'),
+        element: <Suspense fallback={<LoadingFallback />}><AdminLayout /></Suspense>,
         children: [
-          { path: 'dashboard', element: <Dashboard /> },
-          { path: 'reservations-planning', element: <ReservationsPlanning /> },
-          { path: 'operations-tables', element: <OperationsTables /> },
-          { path: 'menu-recipes', element: <MenuRecipes /> },
-          { path: 'reports-sales', element: <ReportsSales /> },
-          { path: 'admin-roles', element: <AdminRoles /> },
-          { path: 'orders', element: <AdminOrders /> },
-          { path: 'clients', element: <AdminClients /> },
-          { path: 'settings', element: <AdminSettings /> },
+          { path: 'dashboard', element: createProtectedRoute(<Dashboard />, ['ADMIN', 'MANAGER']) },
+          { path: 'reservations-planning', element: createProtectedRoute(<ReservationsPlanning />, ['ADMIN', 'MANAGER']) },
+          { path: 'operations-tables', element: createProtectedRoute(<OperationsTables />, ['ADMIN', 'MANAGER']) },
+          { path: 'menu-recipes', element: createProtectedRoute(<MenuRecipes />, ['ADMIN', 'MANAGER']) },
+          { path: 'reports-sales', element: createProtectedRoute(<ReportsSales />, ['ADMIN', 'MANAGER']) },
+          { path: 'admin-roles', element: createProtectedRoute(<AdminRoles />, ['ADMIN', 'MANAGER']) },
+          { path: 'orders', element: createProtectedRoute(<AdminOrders />, ['ADMIN', 'MANAGER']) },
+          { path: 'clients', element: createProtectedRoute(<AdminClients />, ['ADMIN', 'MANAGER']) },
+          { path: 'settings', element: createProtectedRoute(<AdminSettings />, ['ADMIN', 'MANAGER']) },
         ],
       },
 
       // Solo ADMIN
       {
         path: 'admin/audit',
-        element: <Audit />,
-        loader: () => requireRoles('ADMIN'),
+        element: createProtectedRoute(<Audit />, ['ADMIN']),
       },
 
       // Pública: consulta de reserva por código
-      { path: 'reservations/lookup', element: <ClientLookup /> },
+      { path: 'reservations/lookup', element: <WithSuspense><ClientLookup /></WithSuspense> },
     ],
   },
 ]);

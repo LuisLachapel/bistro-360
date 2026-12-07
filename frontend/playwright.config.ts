@@ -28,11 +28,13 @@ export default defineConfig({
     },
   ],
   // En CI usamos preview server (empezado en workflow), en local dev server
+  // MSW mock activo: E2E no requiere backend real
   webServer: process.env.CI ? undefined : {
     command: 'pnpm run dev',
     url: 'http://localhost:5173',
     reuseExistingServer: true,
     timeout: 120000,
+    env: { VITE_MOCK_API: 'true' },
   },
   expect: {
     toHaveScreenshot: { threshold: 0.2 },

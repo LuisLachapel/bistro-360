@@ -182,27 +182,41 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: frontend-dist
-          path: dist
+      - name: Build with MSW mock API (E2E no requiere backend)
+        run: pnpm run build
+        env:
+          VITE_MOCK_API: 'true'
 
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
+      - name: Verify build output
+        run: ls -la dist/
+
       - name: Start preview server
         run: |
           pnpm run preview --host 0.0.0.0 --port 5173 &
+          SERVER_PID=$!
+          echo "Preview server PID: $SERVER_PID"
           # Wait for server to be ready with health check
-          for i in {1..30}; do
+          for i in {1..60}; do
             if curl -f http://localhost:5173 >/dev/null 2>&1; then
               echo "Preview server ready"
               break
             fi
-            echo "Waiting for preview server... ($i/30)"
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
+              echo "ERROR: Preview server process died"
+              exit 1
+            fi
+            echo "Waiting for preview server... ($i/60)"
             sleep 1
           done
+          # Final verification
+          if ! curl -f http://localhost:5173 >/dev/null 2>&1; then
+            echo "ERROR: Preview server failed to start after 60 seconds"
+            kill $SERVER_PID 2>/dev/null || true
+            exit 1
+          fi
 
       - name: Run E2E tests
         run: pnpm run test:e2e

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth/context';
 import { Input, Button } from '@/features/common/components/ui';
 import { MailIcon, LockIcon, EyeIcon, EyeOffIcon } from '@/features/common/components/ui/Icon';
@@ -14,9 +14,24 @@ const loginSchema = z.object({
 
 type LoginFormData = z.infer<typeof loginSchema>;
 
+/**
+ * Determina la ruta de redirect tras login basado en roles del usuario.
+ * ADMIN/MANAGER → admin; WAITER/HOST → staff.
+ */
+function getRedirectPath(roles: string[]): string {
+  if (roles.includes('ADMIN') || roles.includes('MANAGER')) {
+    return '/admin/dashboard';
+  }
+  if (roles.includes('WAITER') || roles.includes('HOST')) {
+    return '/staff/shift-reservations';
+  }
+  return '/';
+}
+
 export function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { login, state } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
 
   const form = useForm<LoginFormData>({
@@ -24,17 +39,24 @@ export function Login() {
     defaultValues: { email: '', password: '' },
   });
 
+  // Redirigir cuando el login se completa (estado actualizado tras re-render)
+  useEffect(() => {
+    if (state.isAuthenticated && state.user) {
+      const redirectParam = searchParams.get('redirect');
+      const target = redirectParam
+        ? decodeURIComponent(redirectParam)
+        : getRedirectPath(state.user.roles);
+      navigate(target, { replace: true });
+    }
+  }, [state.isAuthenticated, state.user, navigate, searchParams]);
+
   const onSubmit = async (data: LoginFormData) => {
     try {
       await login(data.email, data.password);
-      const { state } = useAuth();
-      if (state.roles.includes('WAITER') || state.roles.includes('HOST')) {
-        navigate('/staff/shift-reservations');
-      } else {
-        navigate('/admin/dashboard');
-      }
-    } catch (err) {
-      // Error handled by toast via interceptor
+      // El useEffect de arriba maneja el redirect cuando el estado se actualiza
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Credenciales inválidas';
+      form.setError('root', { message });
     }
   };
 
